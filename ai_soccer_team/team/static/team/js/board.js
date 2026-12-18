@@ -9,6 +9,7 @@
     const pitchSlots = document.getElementById("pitch-slots");
     const saveStatusEl = document.getElementById("save-status");
     const retryBtn = document.getElementById("retry-save");
+    const resetBtn = document.getElementById("reset-lineup");
     const csrfHolder = document.getElementById("csrf-holder");
 
     if (!dataEl || !poolZone || !poolList || !pitchSlots) {
@@ -89,8 +90,79 @@
       );
     }
 
+    const formationSelects = {};
+    document.querySelectorAll("[data-formation-select]").forEach(function (select) {
+      formationSelects[select.dataset.formationSelect] = select;
+    });
+
+    let formations = {
+      red: teams.red.formation || (teams.red.formations && teams.red.formations[0]),
+      green:
+        teams.green.formation || (teams.green.formations && teams.green.formations[0]),
+    };
+
+    function validFormation(team, name) {
+      if (!teams[team] || !name) {
+        return false;
+      }
+      if (teams[team].formationSlots) {
+        return Boolean(teams[team].formationSlots[name]);
+      }
+      return !teams[team].formations || teams[team].formations.indexOf(name) !== -1;
+    }
+
+    function slotsForFormation(team, name) {
+      const teamInfo = teams[team];
+      if (teamInfo.formationSlots && teamInfo.formationSlots[name]) {
+        return teamInfo.formationSlots[name];
+      }
+      return teamInfo.slots;
+    }
+
+    function syncFormationState() {
+      ["red", "green"].forEach(function (team) {
+        if (!validFormation(team, formations[team])) {
+          formations[team] =
+            teams[team].formation || (teams[team].formations && teams[team].formations[0]);
+        }
+        teams[team].formation = formations[team];
+        teams[team].slots = slotsForFormation(team, formations[team]);
+        const select = formationSelects[team];
+        if (select && select.value !== formations[team]) {
+          select.value = formations[team];
+        }
+      });
+    }
+
+    function makeSnapshot() {
+      return {
+        lineup: cloneLineup(lineup),
+        formations: { red: formations.red, green: formations.green },
+      };
+    }
+
+    function applySnapshot(snapshot) {
+      formations = {
+        red: snapshot.formations.red,
+        green: snapshot.formations.green,
+      };
+      syncFormationState();
+      lineup = normalizeLineup(snapshot.lineup);
+    }
+
+    function snapshotKey(snapshot) {
+      return (
+        lineupKey(snapshot.lineup) +
+        "|" +
+        snapshot.formations.red +
+        "|" +
+        snapshot.formations.green
+      );
+    }
+
+    syncFormationState();
     let lineup = normalizeLineup(data.initialLineup);
-    let lastSaved = cloneLineup(lineup);
+    let lastSaved = makeSnapshot();
     let selected = null;
     let dragState = null;
     let dragOverEl = null;
@@ -267,15 +339,21 @@
     }
 
     function updateFilledCounts() {
+      let totalFilled = 0;
       ["red", "green"].forEach(function (team) {
         const count = Object.keys(lineup[team]).length;
+        totalFilled += count;
         document.querySelectorAll('[data-filled="' + team + '"]').forEach(function (el) {
           el.textContent = String(count);
         });
       });
+      if (resetBtn) {
+        resetBtn.disabled = totalFilled === 0;
+      }
     }
 
     function render() {
+      syncFormationState();
       renderPool();
       renderSlots();
       updateFilledCounts();
@@ -340,7 +418,7 @@
     }
 
     function isDirty() {
-      return lineupKey(lineup) !== lineupKey(lastSaved);
+      return snapshotKey(makeSnapshot()) !== snapshotKey(lastSaved);
     }
 
     function queueSave(delay) {
@@ -363,7 +441,7 @@
       }
 
       inFlight = true;
-      const payload = cloneLineup(lineup);
+      const payload = makeSnapshot();
 
       try {
         const response = await fetch(data.saveUrl, {
@@ -375,7 +453,7 @@
             "X-Requested-With": "XMLHttpRequest",
             "X-CSRFToken": csrfToken,
           },
-          body: JSON.stringify({ lineup: payload }),
+          body: JSON.stringify(payload),
         });
         let result = null;
         try {
@@ -402,8 +480,8 @@
       } catch (error) {
         inFlight = false;
         const message = error && error.message ? error.message : "保存失败。";
-        failedSnapshot = cloneLineup(lineup);
-        lineup = cloneLineup(lastSaved);
+        failedSnapshot = makeSnapshot();
+        applySnapshot(lastSaved);
         selected = null;
         clearDropHighlights();
         render();
@@ -411,7 +489,7 @@
         if (saveStatusEl) {
           saveStatusEl.title = message;
         }
-        window.showToast(message + " 已恢复到上次保存的阵容。", "error");
+        window.showToast(message + " 已恢复到上次保存的阵容与阵型。", "error");
       }
     }
 
@@ -420,9 +498,10 @@
         if (!failedSnapshot) {
           return;
         }
-        lineup = cloneLineup(failedSnapshot);
+        applySnapshot(failedSnapshot);
         failedSnapshot = null;
         selected = null;
+        clearDropHighlights();
         render();
         queueSave(0);
       });
@@ -709,6 +788,61 @@
       clearDropHighlights();
       performDrop(source, { type: "pool" });
     });
+
+    // ---------- 阵型切换与复位 ----------
+
+    Object.keys(formationSelects).forEach(function (team) {
+      const select = formationSelects[team];
+      if (!select) {
+        return;
+      }
+      select.addEventListener("change", function () {
+        const nextFormation = select.value;
+        if (!validFormation(team, nextFormation)) {
+          select.value = formations[team];
+          return;
+        }
+        if (nextFormation === formations[team]) {
+          return;
+        }
+        formations[team] = nextFormation;
+        selected = null;
+        failedSnapshot = null;
+        render();
+        queueSave();
+        window.showToast(
+          (team === "red" ? "红队" : "绿队") +
+            "阵型已切换为 " +
+            nextFormation +
+            "，已排球员已按新阵型站位。",
+          "success"
+        );
+      });
+    });
+
+    if (resetBtn) {
+      resetBtn.addEventListener("click", function () {
+        const filledCount =
+          Object.keys(lineup.red).length + Object.keys(lineup.green).length;
+        if (filledCount === 0) {
+          return;
+        }
+        const confirmed = window.confirm(
+          "确定复位吗？所有已排球员将回到备选区，当前阵型保持不变；此操作会立即保存。"
+        );
+        if (!confirmed) {
+          return;
+        }
+        lineup = { red: {}, green: {} };
+        selected = null;
+        dragState = null;
+        failedSnapshot = null;
+        clearDropHighlights();
+        render();
+        queueSave(0);
+        window.showToast("已清空全部排阵，球员已回到备选区，当前阵型保持不变。", "success");
+      });
+    }
 
     window.addEventListener("beforeunload", function (event) {
       if (inFlight || isDirty()) {

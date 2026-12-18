@@ -21,6 +21,7 @@ from .formations import (
     FORMATIONS,
     TEAM_KEYS,
     TEAM_NAMES,
+    formations_for_count,
     get_slots,
     is_valid_formation,
 )
@@ -387,17 +388,25 @@ def match_board(request, pk):
         match.save(update_fields=["lineup", "updated_at"])
 
     teams_payload = {}
+    formation_options = {}
     for team in TEAM_KEYS:
         count = getattr(match, f"{team}_count")
         formation = getattr(match, f"{team}_formation")
         color = getattr(match, f"{team}_color")
+        formation_names = formations_for_count(count)
+        formation_options[team] = formation_names
+        formation_slots = {
+            name: get_slots(count, name, team) for name in formation_names
+        }
         teams_payload[team] = {
             "name": TEAM_NAMES[team],
             "count": count,
             "formation": formation,
+            "formations": formation_names,
             "color": color,
             "textColor": contrast_text(color),
-            "slots": get_slots(count, formation, team),
+            "slots": formation_slots.get(formation, get_slots(count, formation, team)),
+            "formationSlots": formation_slots,
         }
 
     board_payload = {
@@ -419,6 +428,7 @@ def match_board(request, pk):
         "participant_count": len(participants),
         "red_text_color": contrast_text(match.red_color),
         "green_text_color": contrast_text(match.green_color),
+        "formation_options": formation_options,
         "board_payload": board_payload,
     }
     return render(request, "team/match_board.html", context)
@@ -438,13 +448,49 @@ def match_lineup(request, pk):
     if not isinstance(body, dict) or "lineup" not in body:
         return JsonResponse({"ok": False, "errors": ["缺少阵容数据。"]}, status=400)
 
-    cleaned, errors = validate_match_lineup(match, body["lineup"])
+    counts = match_counts(match)
+    effective_formations = match_formations(match)
+    if "formations" in body:
+        raw_formations = body["formations"]
+        if not isinstance(raw_formations, dict):
+            return JsonResponse(
+                {"ok": False, "errors": ["阵型数据格式不正确。"]}, status=400
+            )
+        if any(team not in TEAM_KEYS for team in raw_formations):
+            return JsonResponse(
+                {"ok": False, "errors": ["阵型数据包含未知队伍。"]}, status=400
+            )
+        formation_errors = []
+        for team in TEAM_KEYS:
+            if team not in raw_formations:
+                continue
+            formation = raw_formations[team]
+            if not is_valid_formation(counts[team], formation):
+                formation_errors.append(
+                    f"{TEAM_NAMES[team]}的阵型不属于 {counts[team]} 人制，请重新选择。"
+                )
+                continue
+            effective_formations[team] = formation
+        if formation_errors:
+            return JsonResponse(
+                {"ok": False, "errors": formation_errors}, status=400
+            )
+
+    cleaned, errors = validate_match_lineup(
+        match, body["lineup"], formations=effective_formations
+    )
     if errors:
         return JsonResponse({"ok": False, "errors": errors}, status=400)
 
     match.lineup = cleaned
-    match.save(update_fields=["lineup", "updated_at"])
-    return JsonResponse({"ok": True, "lineup": cleaned})
+    match.red_formation = effective_formations["red"]
+    match.green_formation = effective_formations["green"]
+    match.save(
+        update_fields=["lineup", "red_formation", "green_formation", "updated_at"]
+    )
+    return JsonResponse(
+        {"ok": True, "lineup": cleaned, "formations": effective_formations}
+    )
 
 
 @require_POST

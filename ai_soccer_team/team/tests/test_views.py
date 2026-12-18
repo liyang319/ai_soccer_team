@@ -4,6 +4,7 @@ from datetime import date
 from django.test import TestCase
 from django.urls import reverse
 
+from team.formations import formations_for_count
 from team.models import Match, Player
 
 MATCH_DATE = date(2026, 12, 18)
@@ -127,6 +128,17 @@ class PageTests(TestCase):
             {"0": self.players[0].pk, "8": self.players[1].pk},
         )
         self.assertEqual(payload["initialLineup"]["green"], {"0": self.players[2].pk})
+
+        formation_slots = payload["teams"]["red"]["formationSlots"]
+        self.assertEqual(set(formation_slots), set(formations_for_count(9)))
+        for slots in formation_slots.values():
+            self.assertEqual(len(slots), 9)
+        self.assertEqual(
+            response.context["formation_options"]["red"], formations_for_count(9)
+        )
+        self.assertContains(response, 'data-formation-select="red"')
+        self.assertContains(response, 'data-formation-select="green"')
+        self.assertContains(response, 'id="reset-lineup"')
 
     def test_board_sanitizes_stale_lineup_on_load(self):
         p = self.players
@@ -635,8 +647,14 @@ class BoardApiTests(TestCase):
         self.match = create_match(self.players)
         self.url = reverse("team:match_lineup", args=[self.match.pk])
 
-    def post_lineup(self, payload=None, raw=None):
-        body = raw if raw is not None else json.dumps({"lineup": payload})
+    def post_lineup(self, payload=None, raw=None, formations=None):
+        if raw is not None:
+            body = raw
+        else:
+            request_body = {"lineup": payload}
+            if formations is not None:
+                request_body["formations"] = formations
+            body = json.dumps(request_body)
         return self.client.post(self.url, data=body, content_type="application/json")
 
     def test_valid_save_round_trip(self):
@@ -652,6 +670,75 @@ class BoardApiTests(TestCase):
         self.assertEqual(data["lineup"], payload)
         self.match.refresh_from_db()
         self.assertEqual(self.match.lineup, payload)
+
+    def test_save_updates_formation_and_lineup_together(self):
+        p = self.players
+        lineup = {"red": {"0": p[0].pk, "8": p[1].pk}, "green": {"0": p[2].pk}}
+        response = self.post_lineup(lineup, formations={"red": "2-3-3"})
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["lineup"], lineup)
+        self.assertEqual(
+            data["formations"], {"red": "2-3-3", "green": "2-3-3"}
+        )
+        self.match.refresh_from_db()
+        self.assertEqual(self.match.red_formation, "2-3-3")
+        self.assertEqual(self.match.green_formation, "2-3-3")
+        self.assertEqual(self.match.lineup, lineup)
+
+    def test_save_accepts_both_formations(self):
+        p = self.players
+        lineup = {"red": {"0": p[0].pk}, "green": {"0": p[2].pk}}
+        response = self.post_lineup(
+            lineup, formations={"red": "4-3-1", "green": "3-3-2"}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json()["formations"],
+            {"red": "4-3-1", "green": "3-3-2"},
+        )
+        self.match.refresh_from_db()
+        self.assertEqual(self.match.red_formation, "4-3-1")
+        self.assertEqual(self.match.green_formation, "3-3-2")
+
+    def test_invalid_formations_rejected_and_state_preserved(self):
+        p = self.players
+        initial_lineup = {"red": {"0": p[0].pk}, "green": {}}
+        self.match.lineup = initial_lineup
+        self.match.save()
+
+        cases = [
+            {"red": "4-4-2"},
+            {"green": "4-4-2"},
+            {"red": 123},
+            {"red": None},
+            {"blue": "2-3-3"},
+        ]
+        for formations in cases:
+            with self.subTest(formations=formations):
+                response = self.post_lineup(
+                    {"red": {"0": p[1].pk}, "green": {}}, formations=formations
+                )
+                self.assertEqual(response.status_code, 400)
+                data = response.json()
+                self.assertFalse(data["ok"])
+                self.assertTrue(data["errors"])
+                self.match.refresh_from_db()
+                self.assertEqual(self.match.red_formation, "3-3-2")
+                self.assertEqual(self.match.green_formation, "2-3-3")
+                self.assertEqual(self.match.lineup, initial_lineup)
+
+        for raw in (
+            json.dumps({"lineup": initial_lineup, "formations": ["bad"]}),
+            json.dumps({"lineup": initial_lineup, "formations": None}),
+        ):
+            with self.subTest(raw=raw):
+                response = self.post_lineup(raw=raw)
+                self.assertEqual(response.status_code, 400)
+                self.match.refresh_from_db()
+                self.assertEqual(self.match.red_formation, "3-3-2")
+                self.assertEqual(self.match.lineup, initial_lineup)
 
     def test_int_slot_keys_and_omitted_team_normalize(self):
         p = self.players

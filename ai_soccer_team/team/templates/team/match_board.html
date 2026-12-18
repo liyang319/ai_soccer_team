@@ -17,24 +17,39 @@
     <div class="board-head-actions">
       <span class="save-status" id="save-status" data-state="saved" role="status" aria-live="polite">已保存</span>
       <button type="button" class="btn btn-ghost btn-sm" id="retry-save" hidden>重试保存</button>
+      <button type="button" class="btn btn-warning-ghost" id="reset-lineup" disabled>复位</button>
       <a class="btn btn-ghost" id="edit-setup-link" href="{% url 'team:match_setup' match.pk %}">修改名单与阵型</a>
     </div>
   </div>
 
   <div class="board-summary">
     <div class="board-team" style="--team-color: {{ match.red_color }}; --team-text: {{ red_text_color }};">
-      <span class="board-team-badge" aria-hidden="true">{{ match.red_formation }}</span>
+      <label class="formation-picker">
+        <span class="sr-only">红队阵型</span>
+        <select class="board-team-badge formation-select" id="red-formation-select" data-formation-select="red" aria-label="红队阵型">
+          {% for option in formation_options.red %}
+          <option value="{{ option }}"{% if option == match.red_formation %} selected{% endif %}>{{ option }}</option>
+          {% endfor %}
+        </select>
+      </label>
       <div class="board-team-info">
         <strong>红队</strong>
-        <span>{{ match.red_count }} 人制 · {{ match.red_formation }} · 已排 <b data-filled="red">0</b>/{{ match.red_count }}</span>
+        <span>{{ match.red_count }} 人制 · 已排 <b data-filled="red">0</b>/{{ match.red_count }}</span>
       </div>
     </div>
-    <p class="board-tip">从备选区拖拽球员到球场位置，拖到已占位置会自动互换，拖回备选区即可移出；也可以依次点击球员和位置完成操作。</p>
+    <p class="board-tip">从备选区拖拽球员到球场位置，拖到已占位置会自动互换，拖回备选区即可移出；也可以依次点击球员和位置完成操作。切换上方阵型会保留已排球员并自动重排站位，复位只清空排阵并保留当前阵型。</p>
     <div class="board-team board-team-right" style="--team-color: {{ match.green_color }}; --team-text: {{ green_text_color }};">
-      <span class="board-team-badge" aria-hidden="true">{{ match.green_formation }}</span>
+      <label class="formation-picker">
+        <span class="sr-only">绿队阵型</span>
+        <select class="board-team-badge formation-select" id="green-formation-select" data-formation-select="green" aria-label="绿队阵型">
+          {% for option in formation_options.green %}
+          <option value="{{ option }}"{% if option == match.green_formation %} selected{% endif %}>{{ option }}</option>
+          {% endfor %}
+        </select>
+      </label>
       <div class="board-team-info">
         <strong>绿队</strong>
-        <span>{{ match.green_count }} 人制 · {{ match.green_formation }} · 已排 <b data-filled="green">0</b>/{{ match.green_count }}</span>
+        <span>{{ match.green_count }} 人制 · 已排 <b data-filled="green">0</b>/{{ match.green_count }}</span>
       </div>
     </div>
   </div>

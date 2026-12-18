@@ -149,10 +149,13 @@ def validate_lineup(raw, counts, formations, participant_ids):
     return cleaned, errors
 
 
-def validate_match_lineup(match, raw):
+def validate_match_lineup(match, raw, formations=None):
     participant_ids = set(match.participants.values_list("id", flat=True))
+    effective_formations = (
+        match_formations(match) if formations is None else formations
+    )
     return validate_lineup(
-        raw, match_counts(match), match_formations(match), participant_ids
+        raw, match_counts(match), effective_formations, participant_ids
     )
 
 
