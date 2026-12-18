@@ -1,0 +1,77 @@
+{% extends "team/base.html" %}
+
+{% block title %}{% if is_edit %}编辑球员{% else %}新增球员{% endif %}{% endblock %}
+
+{% block content %}
+<div class="narrow-page">
+  <a class="back-link" href="{% url 'team:player_list' %}">
+    <span aria-hidden="true">&larr;</span> 返回球员库
+  </a>
+
+  <section class="card form-card">
+    <header class="form-card-head">
+      <p class="eyebrow">{% if is_edit %}更新球员资料{% else %}扩充球队名单{% endif %}</p>
+      <h1>{% if is_edit %}编辑 {{ player.number }}号 {{ player.name }}{% else %}新增球员{% endif %}</h1>
+      <p class="page-subtitle">姓名在队内唯一，球衣号码允许重复；进球、助攻和出场次数可以在球员库中随时用加减按钮快速调整。</p>
+    </header>
+
+    <form method="post" class="stack-form">
+      {% csrf_token %}
+      {% if form.non_field_errors %}
+      <div class="form-errors" role="alert">
+        {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+      </div>
+      {% endif %}
+
+      <div class="form-grid two-col">
+        <div class="field{% if form.name.errors %} has-error{% endif %}">
+          <label for="{{ form.name.id_for_label }}">{{ form.name.label }}</label>
+          {{ form.name }}
+          {% for error in form.name.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+          {% if form.name.help_text %}<p class="field-help">{{ form.name.help_text }}</p>{% endif %}
+        </div>
+
+        <div class="field{% if form.number.errors %} has-error{% endif %}">
+          <label for="{{ form.number.id_for_label }}">{{ form.number.label }}</label>
+          {{ form.number }}
+          {% for error in form.number.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+          {% if form.number.help_text %}<p class="field-help">{{ form.number.help_text }}</p>{% endif %}
+        </div>
+
+        <div class="field{% if form.goals.errors %} has-error{% endif %}">
+          <label for="{{ form.goals.id_for_label }}">{{ form.goals.label }}</label>
+          {{ form.goals }}
+          {% for error in form.goals.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+          {% if form.goals.help_text %}<p class="field-help">{{ form.goals.help_text }}</p>{% endif %}
+        </div>
+
+        <div class="field{% if form.assists.errors %} has-error{% endif %}">
+          <label for="{{ form.assists.id_for_label }}">{{ form.assists.label }}</label>
+          {{ form.assists }}
+          {% for error in form.assists.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+          {% if form.assists.help_text %}<p class="field-help">{{ form.assists.help_text }}</p>{% endif %}
+        </div>
+
+        <div class="field{% if form.appearances.errors %} has-error{% endif %}">
+          <label for="{{ form.appearances.id_for_label }}">{{ form.appearances.label }}</label>
+          {{ form.appearances }}
+          {% for error in form.appearances.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+          {% if form.appearances.help_text %}<p class="field-help">{{ form.appearances.help_text }}</p>{% endif %}
+        </div>
+
+        <div class="field field-span-2{% if form.note.errors %} has-error{% endif %}">
+          <label for="{{ form.note.id_for_label }}">{{ form.note.label }}</label>
+          {{ form.note }}
+          {% for error in form.note.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+          {% if form.note.help_text %}<p class="field-help">{{ form.note.help_text }}</p>{% endif %}
+        </div>
+      </div>
+
+      <div class="form-actions">
+        <a class="btn btn-ghost" href="{% url 'team:player_list' %}">取消</a>
+        <button type="submit" class="btn btn-primary">{% if is_edit %}保存修改{% else %}添加球员{% endif %}</button>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

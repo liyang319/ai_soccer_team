@@ -1,0 +1,95 @@
+{% extends "team/base.html" %}
+
+{% block title %}比赛与排阵{% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="eyebrow">赛程与阵容</p>
+    <h1>比赛与排阵</h1>
+    <p class="page-subtitle">为每场比赛勾选参赛球员，设置双方人数、阵型和队服颜色，然后在球场上排出红绿两队阵容。</p>
+  </div>
+  <a class="btn btn-primary" href="{% url 'team:match_create' %}">
+    <span class="btn-plus" aria-hidden="true">+</span>新建比赛
+  </a>
+</section>
+
+{% if cards %}
+<div class="match-grid">
+  {% for card in cards %}
+  {% with match=card.match %}
+  <article class="card match-card">
+    <header class="match-card-head">
+      <div class="date-chip" aria-hidden="true">
+        <span class="date-day">{{ match.date|date:"d" }}</span>
+        <span class="date-month">{{ match.date|date:"Y.m" }}</span>
+      </div>
+      <div class="match-title-wrap">
+        <h2><a href="{% url 'team:match_board' match.pk %}">{{ match.title }}</a></h2>
+        <p class="match-meta">{{ match.date|date:"Y年n月j日 l" }}</p>
+      </div>
+      {% if not card.setup_valid %}
+      <span class="status-pill is-warn">需重新设置</span>
+      {% elif card.complete %}
+      <span class="status-pill is-done">阵容完整</span>
+      {% else %}
+      <span class="status-pill">排阵进行中</span>
+      {% endif %}
+    </header>
+
+    <div class="match-teams">
+      <div class="team-block team-block-red">
+        <div class="team-block-head">
+          <span class="formation-chip" style="background: {{ match.red_color }}; color: {{ card.red_text_color }};">{{ match.red_formation }}</span>
+          <div class="team-block-title">
+            <strong>红队</strong>
+            <span>{{ match.red_count }} 人制 · {{ match.red_formation }}</span>
+          </div>
+        </div>
+        <div class="fill-row">
+          <span>已排 {{ card.red_filled }}/{{ match.red_count }}</span>
+          <div class="progress" role="presentation"><span style="width: {{ card.red_percent }}%; background: {{ match.red_color }};"></span></div>
+        </div>
+      </div>
+
+      <div class="versus-mark" aria-hidden="true">VS</div>
+
+      <div class="team-block team-block-green">
+        <div class="team-block-head">
+          <span class="formation-chip" style="background: {{ match.green_color }}; color: {{ card.green_text_color }};">{{ match.green_formation }}</span>
+          <div class="team-block-title">
+            <strong>绿队</strong>
+            <span>{{ match.green_count }} 人制 · {{ match.green_formation }}</span>
+          </div>
+        </div>
+        <div class="fill-row">
+          <span>已排 {{ card.green_filled }}/{{ match.green_count }}</span>
+          <div class="progress" role="presentation"><span style="width: {{ card.green_percent }}%; background: {{ match.green_color }};"></span></div>
+        </div>
+      </div>
+    </div>
+
+    <footer class="match-card-foot">
+      <p class="participant-note">参赛 {{ card.participant_count }} 人 · 备选区 {{ card.bench_count }} 人</p>
+      <div class="row-actions">
+        <a class="btn btn-primary btn-sm" href="{% url 'team:match_board' match.pk %}">进入排阵</a>
+        <a class="btn btn-ghost btn-sm" href="{% url 'team:match_setup' match.pk %}">修改设置</a>
+        <form method="post" action="{% url 'team:match_delete' match.pk %}" data-confirm="确定删除比赛「{{ match.title }}」吗？阵容记录也会一并删除。">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-danger-ghost btn-sm">删除</button>
+        </form>
+      </div>
+    </footer>
+  </article>
+  {% endwith %}
+  {% endfor %}
+</div>
+{% else %}
+<section class="card empty-state">
+  <span class="empty-mark empty-mark-pitch" aria-hidden="true"></span>
+  <h2>还没有比赛记录</h2>
+  <p>新建一场比赛：先勾选参赛球员、设置红绿两队的人数与阵型，再进入球场看板拖拽排阵。</p>
+  <a class="btn btn-primary" href="{% url 'team:match_create' %}">新建第一场比赛</a>
+</section>
+{% endif %}
+{% endblock %}

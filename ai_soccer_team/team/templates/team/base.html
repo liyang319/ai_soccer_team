@@ -1,0 +1,55 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}绿茵排阵{% endblock %} · 球队管理</title>
+  <link rel="icon" type="image/svg+xml" href="{% static 'team/img/favicon.svg' %}">
+  <link rel="stylesheet" href="{% static 'team/css/app.css' %}">
+  {% block extra_head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="{% url 'team:match_list' %}">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M12 7.4l3.3 2.4-1.3 3.9h-4L8.7 9.8z" fill="currentColor" stroke="none"/>
+            <path d="M12 2v5.4M4.1 9.1l4.6.7M19.9 9.1l-4.6.7M7.2 20.2l3-6.5M16.8 20.2l-3-6.5"/>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <strong>绿茵排阵</strong>
+          <small>球队管理与阵容看板</small>
+        </span>
+      </a>
+      {% with url_name=request.resolver_match.url_name %}
+      <nav class="main-nav" aria-label="主导航">
+        <a class="nav-link{% if url_name == 'match_list' or url_name == 'match_create' or url_name == 'match_setup' or url_name == 'match_board' %} is-active{% endif %}" href="{% url 'team:match_list' %}">比赛与排阵</a>
+        <a class="nav-link{% if url_name == 'player_list' or url_name == 'player_create' or url_name == 'player_edit' %} is-active{% endif %}" href="{% url 'team:player_list' %}">球员库</a>
+      </nav>
+      {% endwith %}
+    </div>
+  </header>
+
+  {% if messages %}
+  <div class="flash-stack" aria-live="polite">
+    {% for message in messages %}
+    <div class="flash flash-{{ message.tags }}" role="status">
+      <span>{{ message }}</span>
+      <button type="button" class="flash-close" aria-label="关闭提示">&times;</button>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <main class="page {% block page_class %}{% endblock %}">
+    {% block content %}{% endblock %}
+  </main>
+
+  <script src="{% static 'team/js/app.js' %}" defer></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

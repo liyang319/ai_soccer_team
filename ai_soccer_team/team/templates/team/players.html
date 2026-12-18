@@ -1,0 +1,148 @@
+{% extends "team/base.html" %}
+{% load static %}
+
+{% block title %}球员库{% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="eyebrow">一线队名单</p>
+    <h1>球员库</h1>
+    <p class="page-subtitle">维护全队球员的号码与赛季数据，所有比赛都从这里选人。</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-ghost" href="{% url 'team:player_import' %}">批量导入</a>
+    <a class="btn btn-primary" href="{% url 'team:player_create' %}">
+      <span class="btn-plus" aria-hidden="true">+</span>新增球员
+    </a>
+  </div>
+</section>
+
+<section class="summary-grid" aria-label="赛季数据概览">
+  <article class="summary-card">
+    <span class="summary-label">在册球员</span>
+    <strong class="summary-value">{{ summary.count }}</strong>
+    <span class="summary-foot">名队员</span>
+  </article>
+  <article class="summary-card summary-card-warm">
+    <span class="summary-label">赛季进球</span>
+    <strong class="summary-value" data-summary-value="goals">{{ summary.goals }}</strong>
+    <span class="summary-foot">全队累计</span>
+  </article>
+  <article class="summary-card summary-card-cool">
+    <span class="summary-label">赛季助攻</span>
+    <strong class="summary-value" data-summary-value="assists">{{ summary.assists }}</strong>
+    <span class="summary-foot">全队累计</span>
+  </article>
+  <article class="summary-card summary-card-mint">
+    <span class="summary-label">赛季出场</span>
+    <strong class="summary-value" data-summary-value="appearances">{{ summary.appearances }}</strong>
+    <span class="summary-foot">全队累计</span>
+  </article>
+</section>
+
+{% if players %}
+<section class="card roster-card">
+  <div class="roster-scroll">
+    <table class="roster-table">
+      <thead>
+        <tr>
+          <th scope="col">号码</th>
+          <th scope="col">球员</th>
+          <th scope="col">赛季进球</th>
+          <th scope="col">赛季助攻</th>
+          <th scope="col">赛季出场</th>
+          <th scope="col" class="col-actions">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for player in players %}
+        <tr>
+          <td>
+            <span class="jersey-badge">{{ player.number }}</span>
+          </td>
+          <td>
+            <div class="player-identity">
+              <span class="player-name">{{ player.name }}</span>
+              {% if player.note %}<span class="player-note">{{ player.note }}</span>{% endif %}
+            </div>
+          </td>
+          <td>
+            <div class="stat-stepper" data-player-id="{{ player.pk }}" data-player-name="{{ player.name }}" data-field="goals">
+              <form method="post" action="{% url 'team:player_stats' player.pk %}" class="stat-form" data-stat-form data-field="goals">
+                {% csrf_token %}
+                <input type="hidden" name="field" value="goals">
+                <input type="hidden" name="delta" value="-1">
+                <button type="submit" class="step-btn step-minus" aria-label="减少 {{ player.name }} 的进球"{% if player.goals == 0 %} disabled{% endif %}>&minus;</button>
+              </form>
+              <output class="stat-value" data-stat-value>{{ player.goals }}</output>
+              <form method="post" action="{% url 'team:player_stats' player.pk %}" class="stat-form" data-stat-form data-field="goals">
+                {% csrf_token %}
+                <input type="hidden" name="field" value="goals">
+                <input type="hidden" name="delta" value="1">
+                <button type="submit" class="step-btn step-plus" aria-label="增加 {{ player.name }} 的进球">+</button>
+              </form>
+            </div>
+          </td>
+          <td>
+            <div class="stat-stepper" data-player-id="{{ player.pk }}" data-player-name="{{ player.name }}" data-field="assists">
+              <form method="post" action="{% url 'team:player_stats' player.pk %}" class="stat-form" data-stat-form data-field="assists">
+                {% csrf_token %}
+                <input type="hidden" name="field" value="assists">
+                <input type="hidden" name="delta" value="-1">
+                <button type="submit" class="step-btn step-minus" aria-label="减少 {{ player.name }} 的助攻"{% if player.assists == 0 %} disabled{% endif %}>&minus;</button>
+              </form>
+              <output class="stat-value" data-stat-value>{{ player.assists }}</output>
+              <form method="post" action="{% url 'team:player_stats' player.pk %}" class="stat-form" data-stat-form data-field="assists">
+                {% csrf_token %}
+                <input type="hidden" name="field" value="assists">
+                <input type="hidden" name="delta" value="1">
+                <button type="submit" class="step-btn step-plus" aria-label="增加 {{ player.name }} 的助攻">+</button>
+              </form>
+            </div>
+          </td>
+          <td>
+            <div class="stat-stepper" data-player-id="{{ player.pk }}" data-player-name="{{ player.name }}" data-field="appearances">
+              <form method="post" action="{% url 'team:player_stats' player.pk %}" class="stat-form" data-stat-form data-field="appearances">
+                {% csrf_token %}
+                <input type="hidden" name="field" value="appearances">
+                <input type="hidden" name="delta" value="-1">
+                <button type="submit" class="step-btn step-minus" aria-label="减少 {{ player.name }} 的出场"{% if player.appearances == 0 %} disabled{% endif %}>&minus;</button>
+              </form>
+              <output class="stat-value" data-stat-value>{{ player.appearances }}</output>
+              <form method="post" action="{% url 'team:player_stats' player.pk %}" class="stat-form" data-stat-form data-field="appearances">
+                {% csrf_token %}
+                <input type="hidden" name="field" value="appearances">
+                <input type="hidden" name="delta" value="1">
+                <button type="submit" class="step-btn step-plus" aria-label="增加 {{ player.name }} 的出场">+</button>
+              </form>
+            </div>
+          </td>
+          <td class="col-actions">
+            <div class="row-actions">
+              <a class="btn btn-ghost btn-sm" href="{% url 'team:player_edit' player.pk %}">编辑</a>
+              <form method="post" action="{% url 'team:player_delete' player.pk %}" data-confirm="确定删除 {{ player.number }}号 {{ player.name }} 吗？该球员会同时从所有比赛的名单和阵容中移除。">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-danger-ghost btn-sm">删除</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% else %}
+<section class="card empty-state">
+  <span class="empty-mark" aria-hidden="true">+</span>
+  <h2>球队名单还是空的</h2>
+  <p>先把队员的姓名和号码录入球员库，之后就可以在每场比赛中勾选参赛并排阵。</p>
+  <a class="btn btn-primary" href="{% url 'team:player_create' %}">添加第一名球员</a>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'team/js/roster.js' %}" defer></script>
+{% endblock %}

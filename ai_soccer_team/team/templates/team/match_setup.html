@@ -1,0 +1,207 @@
+{% extends "team/base.html" %}
+{% load static %}
+
+{% block title %}{% if editing %}比赛设置{% else %}新建比赛{% endif %}{% endblock %}
+
+{% block content %}
+<div class="setup-page">
+  <a class="back-link" href="{% if editing %}{% url 'team:match_board' match.pk %}{% else %}{% url 'team:match_list' %}{% endif %}">
+    <span aria-hidden="true">&larr;</span> {% if editing %}返回排阵看板{% else %}返回比赛列表{% endif %}
+  </a>
+
+  {% if not players %}
+  <section class="card empty-state">
+    <span class="empty-mark" aria-hidden="true">+</span>
+    <h2>先添加球员，再创建比赛</h2>
+    <p>球员库目前还是空的。把队员的姓名和球衣号码录入之后，就可以在每场比赛中勾选参赛球员并排阵。</p>
+    <div class="row-actions center">
+      <a class="btn btn-primary" href="{% url 'team:player_create' %}">去添加球员</a>
+      <a class="btn btn-ghost" href="{% url 'team:match_list' %}">返回比赛列表</a>
+    </div>
+  </section>
+  {% else %}
+  <section class="page-head setup-head">
+    <div>
+      <p class="eyebrow">{% if editing %}比赛设置{% else %}新建比赛{% endif %}</p>
+      <h1>{% if editing %}调整「{{ match.title }}」{% else %}新建比赛{% endif %}</h1>
+      <p class="page-subtitle">依次填写比赛信息、勾选参赛球员，再为红绿两队选择人数、阵型与队服颜色。</p>
+    </div>
+  </section>
+
+  {% if editing and has_lineup %}
+  <div class="notice notice-info">
+    <strong>关于已排阵容：</strong>更改某队的人数或阵型会清空该队已排阵容；取消勾选球员会同时把他从阵容中移除；仅修改名称、日期或队服颜色不会影响已排阵容。
+  </div>
+  {% endif %}
+
+  {% if form.errors %}
+  <div class="notice notice-error" role="alert">
+    保存失败，请检查下方标红的内容，修正后再提交。
+  </div>
+  {% endif %}
+
+  <form method="post" class="setup-form" id="setup-form">
+    {% csrf_token %}
+
+    <section class="card setup-section">
+      <header class="section-head">
+        <span class="step-index" aria-hidden="true">01</span>
+        <div>
+          <h2>比赛信息</h2>
+          <p>给这场比赛起个名字，并选择比赛日期。</p>
+        </div>
+      </header>
+      <div class="form-grid two-col">
+        <div class="field{% if form.title.errors %} has-error{% endif %}">
+          <label for="{{ form.title.id_for_label }}">{{ form.title.label }}</label>
+          {{ form.title }}
+          {% for error in form.title.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+        </div>
+        <div class="field{% if form.date.errors %} has-error{% endif %}">
+          <label for="{{ form.date.id_for_label }}">{{ form.date.label }}</label>
+          {{ form.date }}
+          {% for error in form.date.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+        </div>
+      </div>
+    </section>
+
+    <section class="card setup-section">
+      <header class="section-head">
+        <span class="step-index" aria-hidden="true">02</span>
+        <div>
+          <h2>勾选参赛球员</h2>
+          <p>勾选的球员会进入本场备选区，红队和绿队都从备选区里挑选安排。</p>
+        </div>
+        <span class="count-pill" id="selected-count">已选 {{ selected_participant_ids|length }} 人</span>
+      </header>
+
+      <div class="pick-toolbar">
+        <p class="section-hint" id="selection-hint">
+          两队首发共需至少 <strong id="required-count">{{ required_players }}</strong> 人；多选出的球员会留在备选区作为替补。
+        </p>
+        <div class="row-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="select-all-players">全选</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="clear-all-players">清空</button>
+        </div>
+      </div>
+      <p class="shortfall-hint" id="selection-shortfall" hidden></p>
+
+      <div class="pick-grid" data-participant-grid>
+        {% for player in players %}
+        <label class="pick-card{% if player.pk in selected_participant_ids %} is-picked{% endif %}">
+          <input type="checkbox" name="participants" value="{{ player.pk }}"{% if player.pk in selected_participant_ids %} checked{% endif %}>
+          <span class="pick-number">{{ player.number }}</span>
+          <span class="pick-info">
+            <strong>{{ player.name }}</strong>
+            <small>{{ player.appearances }} 出场 · {{ player.goals }} 球 · {{ player.assists }} 助</small>
+          </span>
+          <span class="pick-check" aria-hidden="true"></span>
+        </label>
+        {% endfor %}
+      </div>
+      {% for error in form.participants.errors %}<p class="field-error field-error-block">{{ error }}</p>{% endfor %}
+    </section>
+
+    <section class="card setup-section">
+      <header class="section-head">
+        <span class="step-index" aria-hidden="true">03</span>
+        <div>
+          <h2>设置双方阵容与队服</h2>
+          <p>人数支持 9–13 人制；切换人数后，阵型选项会自动更新。</p>
+        </div>
+      </header>
+
+      <div class="team-setup-grid">
+        <fieldset class="team-config team-config-red" style="--team-preview: {{ form.red_color.value|default:'#e53935' }};">
+          <legend class="sr-only">红队设置</legend>
+          <div class="team-config-head">
+            <span class="team-color-preview" aria-hidden="true"></span>
+            <div>
+              <h3>红队</h3>
+              <p>左侧半场 · 向右进攻</p>
+            </div>
+          </div>
+          <div class="form-grid two-col compact">
+            <div class="field{% if form.red_count.errors %} has-error{% endif %}">
+              <label for="{{ form.red_count.id_for_label }}">首发人数</label>
+              {{ form.red_count }}
+              {% for error in form.red_count.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+            </div>
+            <div class="field{% if form.red_formation.errors %} has-error{% endif %}">
+              <label for="{{ form.red_formation.id_for_label }}">阵型</label>
+              {{ form.red_formation }}
+              {% for error in form.red_formation.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+            </div>
+          </div>
+          <div class="field color-field{% if form.red_color.errors %} has-error{% endif %}">
+            <label for="{{ form.red_color.id_for_label }}">队服颜色</label>
+            <div class="color-picker-row">
+              <div class="color-swatches" data-color-target="{{ form.red_color.id_for_label }}">
+                {% for preset in color_presets %}
+                <button type="button" class="swatch{% if form.red_color.value|lower == preset.hex %} is-active{% endif %}" data-color="{{ preset.hex }}" style="--swatch: {{ preset.hex }};" title="{{ preset.name }}" aria-label="选择{{ preset.name }}"></button>
+                {% endfor %}
+              </div>
+              <div class="color-native-wrap">
+                {{ form.red_color }}
+                <span class="color-value" data-color-value-for="{{ form.red_color.id_for_label }}">{{ form.red_color.value|default:"#e53935"|upper }}</span>
+              </div>
+            </div>
+            {% for error in form.red_color.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+          </div>
+        </fieldset>
+
+        <fieldset class="team-config team-config-green" style="--team-preview: {{ form.green_color.value|default:'#2e7d32' }};">
+          <legend class="sr-only">绿队设置</legend>
+          <div class="team-config-head">
+            <span class="team-color-preview" aria-hidden="true"></span>
+            <div>
+              <h3>绿队</h3>
+              <p>右侧半场 · 向左进攻</p>
+            </div>
+          </div>
+          <div class="form-grid two-col compact">
+            <div class="field{% if form.green_count.errors %} has-error{% endif %}">
+              <label for="{{ form.green_count.id_for_label }}">首发人数</label>
+              {{ form.green_count }}
+              {% for error in form.green_count.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+            </div>
+            <div class="field{% if form.green_formation.errors %} has-error{% endif %}">
+              <label for="{{ form.green_formation.id_for_label }}">阵型</label>
+              {{ form.green_formation }}
+              {% for error in form.green_formation.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+            </div>
+          </div>
+          <div class="field color-field{% if form.green_color.errors %} has-error{% endif %}">
+            <label for="{{ form.green_color.id_for_label }}">队服颜色</label>
+            <div class="color-picker-row">
+              <div class="color-swatches" data-color-target="{{ form.green_color.id_for_label }}">
+                {% for preset in color_presets %}
+                <button type="button" class="swatch{% if form.green_color.value|lower == preset.hex %} is-active{% endif %}" data-color="{{ preset.hex }}" style="--swatch: {{ preset.hex }};" title="{{ preset.name }}" aria-label="选择{{ preset.name }}"></button>
+                {% endfor %}
+              </div>
+              <div class="color-native-wrap">
+                {{ form.green_color }}
+                <span class="color-value" data-color-value-for="{{ form.green_color.id_for_label }}">{{ form.green_color.value|default:"#2e7d32"|upper }}</span>
+              </div>
+            </div>
+            {% for error in form.green_color.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+          </div>
+        </fieldset>
+      </div>
+    </section>
+
+    <div class="form-actions setup-actions">
+      <a class="btn btn-ghost" href="{% if editing %}{% url 'team:match_board' match.pk %}{% else %}{% url 'team:match_list' %}{% endif %}">取消</a>
+      <button type="submit" class="btn btn-primary btn-lg">{% if editing %}保存设置并返回排阵{% else %}保存并开始排阵{% endif %}</button>
+    </div>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if players %}
+{{ formations_data|json_script:"formations-data" }}
+<script src="{% static 'team/js/setup.js' %}" defer></script>
+{% endif %}
+{% endblock %}

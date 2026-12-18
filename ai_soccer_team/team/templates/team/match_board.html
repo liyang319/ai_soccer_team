@@ -1,0 +1,90 @@
+{% extends "team/base.html" %}
+{% load static %}
+
+{% block title %}{{ match.title }} · 排阵看板{% endblock %}
+{% block page_class %}board-page{% endblock %}
+
+{% block content %}
+<div class="board-top">
+  <div class="board-title-row">
+    <div>
+      <a class="back-link" href="{% url 'team:match_list' %}">
+        <span aria-hidden="true">&larr;</span> 比赛列表
+      </a>
+      <p class="eyebrow">排阵看板 · {{ match.date|date:"Y年n月j日 l" }}</p>
+      <h1>{{ match.title }}</h1>
+    </div>
+    <div class="board-head-actions">
+      <span class="save-status" id="save-status" data-state="saved" role="status" aria-live="polite">已保存</span>
+      <button type="button" class="btn btn-ghost btn-sm" id="retry-save" hidden>重试保存</button>
+      <a class="btn btn-ghost" id="edit-setup-link" href="{% url 'team:match_setup' match.pk %}">修改名单与阵型</a>
+    </div>
+  </div>
+
+  <div class="board-summary">
+    <div class="board-team" style="--team-color: {{ match.red_color }}; --team-text: {{ red_text_color }};">
+      <span class="board-team-badge" aria-hidden="true">{{ match.red_formation }}</span>
+      <div class="board-team-info">
+        <strong>红队</strong>
+        <span>{{ match.red_count }} 人制 · {{ match.red_formation }} · 已排 <b data-filled="red">0</b>/{{ match.red_count }}</span>
+      </div>
+    </div>
+    <p class="board-tip">从备选区拖拽球员到球场位置，拖到已占位置会自动互换，拖回备选区即可移出；也可以依次点击球员和位置完成操作。</p>
+    <div class="board-team board-team-right" style="--team-color: {{ match.green_color }}; --team-text: {{ green_text_color }};">
+      <span class="board-team-badge" aria-hidden="true">{{ match.green_formation }}</span>
+      <div class="board-team-info">
+        <strong>绿队</strong>
+        <span>{{ match.green_count }} 人制 · {{ match.green_formation }} · 已排 <b data-filled="green">0</b>/{{ match.green_count }}</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<section class="card pool-panel" id="pool-zone" aria-label="备选区">
+  <header class="pool-head">
+    <div>
+      <h2>备选区</h2>
+      <p>尚未排入阵容的参赛球员，共 {{ participant_count }} 名参赛球员</p>
+    </div>
+    <span class="count-pill" id="pool-count">0 人待排</span>
+  </header>
+  <div class="pool-list" id="pool-list"></div>
+</section>
+
+<section class="pitch-panel" aria-label="球场排阵区">
+  <div class="pitch-scroll">
+    <div class="pitch" id="pitch">
+      <div class="pitch-markings" aria-hidden="true">
+        <span class="pitch-halfway"></span>
+        <span class="pitch-center-circle"></span>
+        <span class="pitch-center-spot"></span>
+        <span class="pitch-box pitch-box-left"></span>
+        <span class="pitch-box pitch-box-right"></span>
+        <span class="pitch-six pitch-six-left"></span>
+        <span class="pitch-six pitch-six-right"></span>
+        <span class="pitch-goal pitch-goal-left"></span>
+        <span class="pitch-goal pitch-goal-right"></span>
+        <span class="pitch-arc pitch-arc-left"></span>
+        <span class="pitch-arc pitch-arc-right"></span>
+      </div>
+      <div class="pitch-slots" id="pitch-slots"></div>
+    </div>
+  </div>
+  <div class="board-footnote">
+    <span><i class="legend-dot" style="background: {{ match.red_color }};"></i>红队：左侧半场，向右进攻</span>
+    <span><i class="legend-dot" style="background: {{ match.green_color }};"></i>绿队：右侧半场，向左进攻</span>
+    <span>屏幕较窄时可左右滑动球场</span>
+  </div>
+</section>
+
+<noscript>
+  <div class="notice notice-error">排阵看板需要启用 JavaScript 才能拖拽球员并自动保存阵容。</div>
+</noscript>
+
+<form id="csrf-holder" hidden>{% csrf_token %}</form>
+{% endblock %}
+
+{% block scripts %}
+{{ board_payload|json_script:"board-data" }}
+<script src="{% static 'team/js/board.js' %}" defer></script>
+{% endblock %}
