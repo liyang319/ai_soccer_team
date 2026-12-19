@@ -2364,9 +2364,36 @@
       headerGradient.addColorStop(1, "#14694a");
       ctx.fillStyle = headerGradient;
       ctx.fillRect(0, 0, WIDTH, headerH);
-      ctx.fillStyle = "#bff3d7";
-      ctx.font = canvasFont(700, 14);
-      ctx.fillText("柏林FC足球俱乐部——战术板", PAD, 37);
+      let brandX = PAD;
+      ctx.fillStyle = "#ffffff";
+      ctx.font = canvasFont(800, 14);
+      ctx.fillText("柏林FC足球俱乐部", brandX, 37);
+      brandX += ctx.measureText("柏林FC足球俱乐部").width + 10;
+      const dividerWidth = 30;
+      const dividerCenterX = brandX + dividerWidth / 2;
+      const dividerMidY = 32.5;
+      const dividerGradient = ctx.createLinearGradient(
+        brandX,
+        0,
+        brandX + dividerWidth,
+        0
+      );
+      dividerGradient.addColorStop(0, "rgba(255,209,102,0.06)");
+      dividerGradient.addColorStop(0.5, "#ffe6a3");
+      dividerGradient.addColorStop(1, "rgba(255,209,102,0.06)");
+      ctx.fillStyle = dividerGradient;
+      ctx.fillRect(brandX, dividerMidY - 1, dividerWidth, 2);
+      ctx.save();
+      ctx.translate(dividerCenterX, dividerMidY);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = "#ffd166";
+      ctx.fillRect(-2.6, -2.6, 5.2, 5.2);
+      ctx.restore();
+      brandX += dividerWidth + 10;
+      ctx.fillStyle = "#ffd166";
+      ctx.font =
+        '800 13px "Songti SC", "STSong", "SimSun", "Noto Serif SC", serif';
+      ctx.fillText("战术板", brandX, 37);
       ctx.fillStyle = "#ffffff";
       ctx.font = canvasFont(800, 30);
       ctx.fillText(fitCanvasText(ctx, matchTitle, CONTENT_W - 230), PAD, 79);
@@ -2486,15 +2513,6 @@
       ctx.strokeRect(pitchX + pitchW - boxW, boxY, boxW, boxH);
       ctx.strokeRect(pitchX, sixY, sixW, sixH);
       ctx.strokeRect(pitchX + pitchW - sixW, sixY, sixW, sixH);
-      ctx.strokeStyle = "rgba(255,255,255,0.62)";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(pitchX, centerY - PITCH_H * 0.065, 10, PITCH_H * 0.13);
-      ctx.strokeRect(
-        pitchX + pitchW - 10,
-        centerY - PITCH_H * 0.065,
-        10,
-        PITCH_H * 0.13
-      );
       ctx.strokeStyle = "rgba(255,255,255,0.78)";
       const spotOffset = pitchW * 0.1;
       const arcR = PITCH_H * 0.132;
@@ -2506,12 +2524,12 @@
       ctx.stroke();
 
       const drawTag = function (text, color, textColor, isRight) {
-        ctx.font = canvasFont(800, 13);
-        const w = ctx.measureText(text).width + 26;
-        const h = 28;
+        ctx.font = canvasFont(800, 15);
+        const w = ctx.measureText(text).width + 34;
+        const h = 34;
         const x = isRight ? pitchX + pitchW - 14 - w : pitchX + 14;
         const tagY = pitchTop + 12;
-        fillRoundRect(ctx, x, tagY, w, h, 14, color, "rgba(255,255,255,0.35)", 1);
+        fillRoundRect(ctx, x, tagY, w, h, 17, color, "rgba(255,255,255,0.4)", 1.5);
         ctx.fillStyle = textColor;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
@@ -2549,27 +2567,90 @@
       }
       ctx.restore();
 
+      const drawCanvasGoal = function (isRight) {
+        const goalW = 26;
+        const goalH = PITCH_H * 0.19;
+        const gx = isRight ? pitchX + pitchW - goalW : pitchX;
+        const gy = centerY - goalH / 2;
+        ctx.save();
+        ctx.shadowColor = "rgba(0,0,0,0.35)";
+        ctx.shadowBlur = 10;
+        ctx.shadowOffsetY = 4;
+        ctx.fillStyle = "rgba(18,66,44,0.62)";
+        ctx.fillRect(gx, gy, goalW, goalH);
+        ctx.restore();
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(gx, gy, goalW, goalH);
+        ctx.clip();
+        ctx.strokeStyle = "rgba(255,255,255,0.55)";
+        ctx.lineWidth = 1;
+        for (let lx = gx + 6; lx < gx + goalW; lx += 6) {
+          ctx.beginPath();
+          ctx.moveTo(lx, gy);
+          ctx.lineTo(lx, gy + goalH);
+          ctx.stroke();
+        }
+        for (let ly = gy + 7; ly < gy + goalH; ly += 7) {
+          ctx.beginPath();
+          ctx.moveTo(gx, ly);
+          ctx.lineTo(gx + goalW, ly);
+          ctx.stroke();
+        }
+        ctx.restore();
+        ctx.strokeStyle = "rgba(255,255,255,0.95)";
+        ctx.lineWidth = 3;
+        ctx.strokeRect(gx + 1.5, gy + 1.5, goalW - 3, goalH - 3);
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        if (isRight) {
+          ctx.moveTo(gx + 1.5, gy + 1.5);
+          ctx.lineTo(gx + 1.5, gy + goalH - 1.5);
+        } else {
+          ctx.moveTo(gx + goalW - 1.5, gy + 1.5);
+          ctx.lineTo(gx + goalW - 1.5, gy + goalH - 1.5);
+        }
+        ctx.stroke();
+      };
+      drawCanvasGoal(false);
+      drawCanvasGoal(true);
+
       const drawPitchToken = function (team, cx, cy, player) {
         const color = team === "red" ? redColor : greenColor;
         const textColor = team === "red" ? redText : greenText;
         const discY = cy - 11;
+
+        ctx.save();
+        ctx.shadowColor = "rgba(0,0,0,0.38)";
+        ctx.shadowBlur = 8;
+        ctx.shadowOffsetY = 4;
         ctx.beginPath();
         ctx.arc(cx, discY, 20, 0, Math.PI * 2);
         ctx.fillStyle = color;
         ctx.fill();
-        ctx.strokeStyle = "rgba(255,255,255,0.92)";
+        ctx.restore();
+
+        ctx.beginPath();
+        ctx.arc(cx, discY, 20, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(255,255,255,0.95)";
         ctx.lineWidth = 2.5;
         ctx.stroke();
+
         ctx.fillStyle = textColor;
         ctx.font = canvasFont(800, 15);
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText(String(player.number), cx, discY + 1);
         ctx.textBaseline = "alphabetic";
+
         ctx.font = canvasFont(700, 11);
         const nameText = fitCanvasText(ctx, player.name, 84);
         const nameW = Math.min(92, ctx.measureText(nameText).width + 14);
         const pillY = cy + 11;
+        ctx.save();
+        ctx.shadowColor = "rgba(0,0,0,0.35)";
+        ctx.shadowBlur = 4;
+        ctx.shadowOffsetY = 2;
         fillRoundRect(
           ctx,
           cx - nameW / 2,
@@ -2581,6 +2662,7 @@
           null,
           0
         );
+        ctx.restore();
         ctx.fillStyle = "#ffffff";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
