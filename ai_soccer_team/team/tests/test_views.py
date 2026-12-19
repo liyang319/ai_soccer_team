@@ -1,5 +1,5 @@
 import json
-from datetime import date
+from datetime import date, time
 
 from django.test import TestCase
 from django.urls import reverse
@@ -141,7 +141,13 @@ class PageTests(TestCase):
         self.assertNotContains(response, "左半场")
         self.assertNotContains(response, "右半场")
         self.assertContains(response, 'id="board-screenshot-btn"')
-        self.assertContains(response, "柏林足球俱乐部——战术板")
+        self.assertContains(response, "柏林FC足球俱乐部——战术板")
+        self.assertEqual(payload["matchTime"], "")
+        self.assertEqual(payload["matchDate"], "2026-12-18")
+        self.assertContains(response, 'id="pitch-time-tag"')
+        self.assertContains(response, 'id="pitch-date-value">2026-12-18</span>')
+        self.assertContains(response, 'id="board-time-hour"')
+        self.assertContains(response, 'id="board-time-minute"')
         self.assertContains(response, "team/img/team_logo.png")
 
         formation_slots = payload["teams"]["red"]["formationSlots"]
@@ -513,6 +519,68 @@ class MatchSetupViewTests(TestCase):
         self.assertEqual(form.initial["red_formation"], "4-4-2")
         self.assertEqual(form.initial["green_formation"], "4-3-3")
 
+    def test_create_match_with_match_time(self):
+        response = self.client.post(
+            reverse("team:match_create"),
+            setup_payload(self.players[:18], match_time="19:30"),
+        )
+        match = Match.objects.get()
+        self.assertRedirects(response, reverse("team:match_board", args=[match.pk]))
+        self.assertEqual(match.match_time, time(19, 30))
+
+        board = self.client.get(reverse("team:match_board", args=[match.pk]))
+        self.assertEqual(board.context["board_payload"]["matchTime"], "19:30")
+        self.assertContains(board, 'id="pitch-time-suffix"> 19:30</span>')
+        self.assertContains(board, 'class="pitch-time-tag"')
+        self.assertContains(board, 'id="pitch-date-value">2026-12-18</span>')
+
+        setup = self.client.get(reverse("team:match_setup", args=[match.pk]))
+        self.assertContains(setup, 'value="19:30"')
+
+    def test_create_match_without_time_ok(self):
+        response = self.client.post(
+            reverse("team:match_create"),
+            setup_payload(self.players[:18], match_time=""),
+        )
+        match = Match.objects.get()
+        self.assertRedirects(response, reverse("team:match_board", args=[match.pk]))
+        self.assertIsNone(match.match_time)
+        board = self.client.get(reverse("team:match_board", args=[match.pk]))
+        self.assertEqual(board.context["board_payload"]["matchTime"], "")
+        self.assertContains(board, 'id="pitch-time-tag"')
+        self.assertContains(board, 'id="pitch-date-value">2026-12-18</span>')
+        self.assertNotContains(board, "未设置")
+
+    def test_edit_match_time_updates_and_clears(self):
+        p = self.players[:18]
+        match = create_match(
+            p, lineup={"red": {"0": p[0].pk}, "green": {}}
+        )
+        url = reverse("team:match_setup", args=[match.pk])
+
+        response = self.client.post(
+            url, setup_payload(p, match_time="20:05")
+        )
+        self.assertRedirects(response, reverse("team:match_board", args=[match.pk]))
+        match.refresh_from_db()
+        self.assertEqual(match.match_time, time(20, 5))
+        self.assertEqual(match.lineup["red"], {"0": p[0].pk})
+
+        response = self.client.post(url, setup_payload(p, match_time=""))
+        self.assertRedirects(response, reverse("team:match_board", args=[match.pk]))
+        match.refresh_from_db()
+        self.assertIsNone(match.match_time)
+        self.assertEqual(match.lineup["red"], {"0": p[0].pk})
+
+    def test_invalid_match_time_rejected(self):
+        response = self.client.post(
+            reverse("team:match_create"),
+            setup_payload(self.players[:18], match_time="25:99"),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("match_time", response.context["form"].errors)
+        self.assertEqual(Match.objects.count(), 0)
+
     def test_participant_shortage_rejected(self):
         response = self.client.post(
             reverse("team:match_create"), setup_payload(self.players[:17])
@@ -879,6 +947,51 @@ class BoardApiTests(TestCase):
         self.match.refresh_from_db()
         self.assertEqual(self.match.red_formation, "3-3-2")
         self.assertEqual(self.match.free_positions, {"red": {}, "green": {}})
+
+    def test_save_updates_keeps_and_clears_match_time(self):
+        p = self.players
+        lineup = {"red": {"0": p[0].pk}, "green": {}}
+        response = self.client.post(
+            self.url,
+            data=json.dumps({"lineup": lineup, "matchTime": "19:30"}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["matchTime"], "19:30")
+        self.match.refresh_from_db()
+        self.assertEqual(self.match.match_time, time(19, 30))
+
+        response = self.post_lineup(lineup)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["matchTime"], "19:30")
+        self.match.refresh_from_db()
+        self.assertEqual(self.match.match_time, time(19, 30))
+
+        response = self.client.post(
+            self.url,
+            data=json.dumps({"lineup": lineup, "matchTime": ""}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["matchTime"], "")
+        self.match.refresh_from_db()
+        self.assertIsNone(self.match.match_time)
+
+    def test_invalid_match_time_rejected(self):
+        for bad in ("25:00", "9:30:00", "abc", 123):
+            with self.subTest(bad=bad):
+                response = self.client.post(
+                    self.url,
+                    data=json.dumps({"lineup": {}, "matchTime": bad}),
+                    content_type="application/json",
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(
+                    "比赛时间格式不正确", "；".join(response.json()["errors"])
+                )
+                self.match.refresh_from_db()
+                self.assertIsNone(self.match.match_time)
+                self.assertEqual(self.match.lineup, {})
 
     def test_valid_save_round_trip(self):
         p = self.players

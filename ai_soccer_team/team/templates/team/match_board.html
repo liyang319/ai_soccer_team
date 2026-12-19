@@ -14,6 +14,12 @@
       </a>
       <h1>{{ match.title }}</h1>
       <span class="board-date">排阵看板 · {{ match.date|date:"Y年n月j日 l" }}</span>
+      <label class="board-time-picker" title="选择比赛时间；球场中场上方显示比赛日期，设置时间后一并显示时间">
+        <span>比赛时间</span>
+        <select id="board-time-hour" class="board-time-select" aria-label="比赛时间小时"><option value="">--</option></select>
+        <span class="board-time-colon" aria-hidden="true">:</span>
+        <select id="board-time-minute" class="board-time-select" aria-label="比赛时间分钟"><option value="">--</option></select>
+      </label>
     </div>
     <div class="board-head-actions">
       <span class="save-status" id="save-status" data-state="saved" role="status" aria-live="polite">已保存</span>
@@ -89,6 +95,7 @@
         <span class="pitch-team-tag pitch-team-tag-left" style="background: {{ match.red_color }}; color: {{ red_text_color }};">红队</span>
         <span class="pitch-team-tag pitch-team-tag-right" style="background: {{ match.green_color }}; color: {{ green_text_color }};">绿队</span>
       </div>
+      <div class="pitch-time-tag" id="pitch-time-tag" aria-live="polite">比赛日期 <span id="pitch-date-value">{{ match.date|date:"Y-m-d" }}</span><span id="pitch-time-suffix">{% if match.match_time %} {{ match.match_time|time:"H:i" }}{% endif %}</span></div>
       <div class="free-zones" id="free-zones" aria-hidden="true">
         <div class="free-zone free-zone-left" data-free-team="red"></div>
         <div class="free-zone free-zone-right" data-free-team="green"></div>

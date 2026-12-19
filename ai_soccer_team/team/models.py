@@ -51,6 +51,7 @@ class Player(models.Model):
 class Match(models.Model):
     title = models.CharField("比赛名称", max_length=100)
     date = models.DateField("比赛日期", default=timezone.localdate)
+    match_time = models.TimeField("比赛时间", null=True, blank=True)
     participants = models.ManyToManyField(
         Player, blank=True, related_name="matches", verbose_name="参赛球员"
     )

@@ -128,6 +128,22 @@ class MatchSetupForm(forms.Form):
             format="%Y-%m-%d", attrs={"class": "text-input", "type": "date"}
         ),
     )
+    match_time = forms.TimeField(
+        label="比赛时间",
+        required=False,
+        input_formats=["%H:%M"],
+        widget=forms.TimeInput(
+            format="%H:%M",
+            attrs={
+                "class": "text-input",
+                "type": "text",
+                "placeholder": "HH:MM，例如 19:30",
+                "inputmode": "numeric",
+                "autocomplete": "off",
+            },
+        ),
+        help_text="选填，24 小时制，格式 HH:MM（例如 19:30）；也可在排阵看板标题行直接选择。",
+    )
     participants = forms.ModelMultipleChoiceField(
         queryset=Player.objects.none(),
         label="参赛球员",

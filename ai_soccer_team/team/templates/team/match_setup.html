@@ -52,7 +52,7 @@
         </div>
       </header>
       <div class="form-grid two-col">
-        <div class="field{% if form.title.errors %} has-error{% endif %}">
+        <div class="field field-span-2{% if form.title.errors %} has-error{% endif %}">
           <label for="{{ form.title.id_for_label }}">{{ form.title.label }}</label>
           {{ form.title }}
           {% for error in form.title.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
@@ -61,6 +61,12 @@
           <label for="{{ form.date.id_for_label }}">{{ form.date.label }}</label>
           {{ form.date }}
           {% for error in form.date.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+        </div>
+        <div class="field{% if form.match_time.errors %} has-error{% endif %}">
+          <label for="{{ form.match_time.id_for_label }}">{{ form.match_time.label }}</label>
+          {{ form.match_time }}
+          {% for error in form.match_time.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+          {% if form.match_time.help_text %}<p class="field-help">{{ form.match_time.help_text }}</p>{% endif %}
         </div>
       </div>
     </section>

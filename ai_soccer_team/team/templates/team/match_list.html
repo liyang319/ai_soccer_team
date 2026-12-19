@@ -26,7 +26,7 @@
       </div>
       <div class="match-title-wrap">
         <h2><a href="{% url 'team:match_board' match.pk %}">{{ match.title }}</a></h2>
-        <p class="match-meta">{{ match.date|date:"Y年n月j日 l" }}</p>
+        <p class="match-meta">{{ match.date|date:"Y年n月j日 l" }}{% if match.match_time %} {{ match.match_time|time:"H:i" }}{% endif %}</p>
       </div>
       {% if not card.setup_valid %}
       <span class="status-pill is-warn">需重新设置</span>

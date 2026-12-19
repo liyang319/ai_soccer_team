@@ -13,6 +13,11 @@
     const resetBtn = document.getElementById("reset-lineup");
     const aiBtn = document.getElementById("ai-predict-btn");
     const boardShotBtn = document.getElementById("board-screenshot-btn");
+    const boardTimeHourSelect = document.getElementById("board-time-hour");
+    const boardTimeMinuteSelect = document.getElementById("board-time-minute");
+    const pitchTimeTag = document.getElementById("pitch-time-tag");
+    const pitchTimeSuffix = document.getElementById("pitch-time-suffix");
+    const pitchDateValue = document.getElementById("pitch-date-value");
     const aiModal = document.getElementById("ai-modal");
     const aiModalBody = document.getElementById("ai-modal-body");
     const csrfHolder = document.getElementById("csrf-holder");
@@ -278,6 +283,7 @@
         lineup: cloneLineup(lineup),
         formations: { red: formations.red, green: formations.green },
         freePositions: cloneLineup(freePositions),
+        matchTime: matchTime,
       };
     }
 
@@ -289,6 +295,7 @@
       syncFormationState();
       lineup = normalizeLineup(snapshot.lineup);
       freePositions = normalizeFreePositions(snapshot.freePositions || {}, lineup);
+      matchTime = typeof snapshot.matchTime === "string" ? snapshot.matchTime : "";
     }
 
     function snapshotKey(snapshot) {
@@ -299,13 +306,60 @@
         "|" +
         snapshot.formations.green +
         "|" +
-        freePositionsKey(snapshot.freePositions)
+        freePositionsKey(snapshot.freePositions) +
+        "|time:" +
+        (snapshot.matchTime || "")
       );
     }
 
+    function fillTimeOptions(select, maximum) {
+      if (!select) {
+        return;
+      }
+      for (let value = 0; value < maximum; value += 1) {
+        const text = String(value).padStart(2, "0");
+        const option = document.createElement("option");
+        option.value = text;
+        option.textContent = text;
+        select.appendChild(option);
+      }
+    }
+
+    function syncMatchTimeUi() {
+      let hour = "";
+      let minute = "";
+      if (/^\d{2}:\d{2}$/.test(matchTime || "")) {
+        hour = matchTime.slice(0, 2);
+        minute = matchTime.slice(3, 5);
+      }
+      if (boardTimeHourSelect && boardTimeHourSelect.value !== hour) {
+        boardTimeHourSelect.value = hour;
+      }
+      if (boardTimeMinuteSelect && boardTimeMinuteSelect.value !== minute) {
+        boardTimeMinuteSelect.value = minute;
+      }
+      if (pitchDateValue) {
+        pitchDateValue.textContent = data.matchDate || "";
+      }
+      if (pitchTimeSuffix) {
+        pitchTimeSuffix.textContent = matchTime ? " " + matchTime : "";
+      }
+      if (pitchTimeTag) {
+        pitchTimeTag.setAttribute(
+          "aria-label",
+          "比赛日期 " +
+            (data.matchDate || "") +
+            (matchTime ? " 比赛时间 " + matchTime : "")
+        );
+      }
+    }
+
+    fillTimeOptions(boardTimeHourSelect, 24);
+    fillTimeOptions(boardTimeMinuteSelect, 60);
     syncFormationState();
     let lineup = normalizeLineup(data.initialLineup);
     let freePositions = normalizeFreePositions(data.initialFreePositions, lineup);
+    let matchTime = typeof data.matchTime === "string" ? data.matchTime : "";
     let lastSaved = makeSnapshot();
     let selected = null;
     let dragState = null;
@@ -521,6 +575,7 @@
 
     function render() {
       syncFormationState();
+      syncMatchTimeUi();
       renderPool();
       renderSlots();
       updateFilledCounts();
@@ -2152,7 +2207,7 @@
       ctx.fillStyle = "#9aa9a0";
       ctx.font = canvasFont(500, 11);
       ctx.textAlign = "right";
-      ctx.fillText("由 DeepSeek 生成 · 柏林足球俱乐部——战术板", WIDTH - PAD, y + 12);
+      ctx.fillText("由 DeepSeek 生成 · 柏林FC足球俱乐部——战术板", WIDTH - PAD, y + 12);
       ctx.textAlign = "left";
       y += 28;
 
@@ -2311,7 +2366,7 @@
       ctx.fillRect(0, 0, WIDTH, headerH);
       ctx.fillStyle = "#bff3d7";
       ctx.font = canvasFont(700, 14);
-      ctx.fillText("柏林足球俱乐部——战术板", PAD, 37);
+      ctx.fillText("柏林FC足球俱乐部——战术板", PAD, 37);
       ctx.fillStyle = "#ffffff";
       ctx.font = canvasFont(800, 30);
       ctx.fillText(fitCanvasText(ctx, matchTitle, CONTENT_W - 230), PAD, 79);
@@ -2378,12 +2433,12 @@
       ctx.save();
       roundRectPath(ctx, pitchX, pitchTop, pitchW, PITCH_H, 20);
       ctx.clip();
-      ctx.fillStyle = "#1c7f4f";
+      ctx.fillStyle = "#6cc096";
       ctx.fillRect(pitchX, pitchTop, pitchW, PITCH_H);
       const stripes = 12;
       const stripeW = pitchW / stripes;
       for (let index = 0; index < stripes; index += 2) {
-        ctx.fillStyle = "rgba(0,0,0,0.055)";
+        ctx.fillStyle = "#63b78e";
         ctx.fillRect(pitchX + index * stripeW, pitchTop, stripeW, PITCH_H);
       }
       const leftWash = ctx.createLinearGradient(
@@ -2392,7 +2447,7 @@
         pitchX + pitchW / 2,
         0
       );
-      leftWash.addColorStop(0, hexToRgba(redColor, 0.32));
+      leftWash.addColorStop(0, hexToRgba(redColor, 0.24));
       leftWash.addColorStop(1, hexToRgba(redColor, 0));
       ctx.fillStyle = leftWash;
       ctx.fillRect(pitchX, pitchTop, pitchW / 2, PITCH_H);
@@ -2402,14 +2457,14 @@
         pitchX + pitchW / 2,
         0
       );
-      rightWash.addColorStop(0, hexToRgba(greenColor, 0.32));
+      rightWash.addColorStop(0, hexToRgba(greenColor, 0.24));
       rightWash.addColorStop(1, hexToRgba(greenColor, 0));
       ctx.fillStyle = rightWash;
       ctx.fillRect(pitchX + pitchW / 2, pitchTop, pitchW / 2, PITCH_H);
 
-      ctx.strokeStyle = "rgba(255,255,255,0.55)";
+      ctx.strokeStyle = "rgba(255,255,255,0.78)";
       ctx.lineWidth = 2.5;
-      ctx.fillStyle = "rgba(255,255,255,0.65)";
+      ctx.fillStyle = "rgba(255,255,255,0.82)";
       ctx.beginPath();
       ctx.moveTo(centerX, pitchTop);
       ctx.lineTo(centerX, pitchTop + PITCH_H);
@@ -2431,7 +2486,7 @@
       ctx.strokeRect(pitchX + pitchW - boxW, boxY, boxW, boxH);
       ctx.strokeRect(pitchX, sixY, sixW, sixH);
       ctx.strokeRect(pitchX + pitchW - sixW, sixY, sixW, sixH);
-      ctx.strokeStyle = "rgba(255,255,255,0.45)";
+      ctx.strokeStyle = "rgba(255,255,255,0.62)";
       ctx.lineWidth = 2;
       ctx.strokeRect(pitchX, centerY - PITCH_H * 0.065, 10, PITCH_H * 0.13);
       ctx.strokeRect(
@@ -2440,7 +2495,7 @@
         10,
         PITCH_H * 0.13
       );
-      ctx.strokeStyle = "rgba(255,255,255,0.55)";
+      ctx.strokeStyle = "rgba(255,255,255,0.78)";
       const spotOffset = pitchW * 0.1;
       const arcR = PITCH_H * 0.132;
       ctx.beginPath();
@@ -2466,6 +2521,32 @@
       };
       drawTag(names.red, redColor, redText, false);
       drawTag(names.green, greenColor, greenText, true);
+      {
+        const timeText =
+          "比赛日期 " + (data.matchDate || "") + (matchTime ? " " + matchTime : "");
+        ctx.font = canvasFont(800, 13);
+        const timeW = ctx.measureText(timeText).width + 28;
+        const timeH = 28;
+        const timeX = centerX - timeW / 2;
+        const timeY = pitchTop + 12;
+        fillRoundRect(
+          ctx,
+          timeX,
+          timeY,
+          timeW,
+          timeH,
+          14,
+          "rgba(7,32,22,0.74)",
+          "rgba(255,255,255,0.3)",
+          1
+        );
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(timeText, centerX, timeY + timeH / 2 + 0.5);
+        ctx.textBaseline = "alphabetic";
+        ctx.textAlign = "left";
+      }
       ctx.restore();
 
       const drawPitchToken = function (team, cx, cy, player) {
@@ -2589,7 +2670,7 @@
       ctx.font = canvasFont(600, 12);
       ctx.fillStyle = "#7b8b81";
       ctx.textAlign = "left";
-      ctx.fillText("柏林足球俱乐部——战术板 · 阵型图", PAD, footerY + 24);
+      ctx.fillText("柏林FC足球俱乐部——战术板 · 阵型图", PAD, footerY + 24);
       ctx.font = canvasFont(500, 12);
       ctx.textAlign = "right";
       ctx.fillText(generatedText, WIDTH - PAD, footerY + 24);
@@ -2732,6 +2813,54 @@
       }
     }
 
+    function applyBoardTimeSelection(source) {
+      let hour = boardTimeHourSelect ? boardTimeHourSelect.value : "";
+      let minute = boardTimeMinuteSelect ? boardTimeMinuteSelect.value : "";
+      let nextTime = "";
+      if (source === "hour") {
+        if (!hour) {
+          minute = "";
+          nextTime = "";
+        } else {
+          if (!minute) {
+            minute = "00";
+          }
+          nextTime = hour + ":" + minute;
+        }
+      } else if (!minute) {
+        hour = "";
+        nextTime = "";
+      } else if (!hour) {
+        hour = "00";
+        nextTime = "00:" + minute;
+      } else {
+        nextTime = hour + ":" + minute;
+      }
+      if (nextTime === matchTime) {
+        syncMatchTimeUi();
+        return;
+      }
+      matchTime = nextTime;
+      failedSnapshot = null;
+      render();
+      queueSave();
+      window.showToast(
+        matchTime
+          ? "比赛时间已设置为 " + matchTime + "，球场中场上方已更新。"
+          : "已清除比赛时间。",
+        "success"
+      );
+    }
+    if (boardTimeHourSelect) {
+      boardTimeHourSelect.addEventListener("change", function () {
+        applyBoardTimeSelection("hour");
+      });
+    }
+    if (boardTimeMinuteSelect) {
+      boardTimeMinuteSelect.addEventListener("change", function () {
+        applyBoardTimeSelection("minute");
+      });
+    }
     if (boardShotBtn) {
       boardShotBtn.addEventListener("click", handleBoardScreenshot);
     }

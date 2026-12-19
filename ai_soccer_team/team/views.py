@@ -1,4 +1,5 @@
 import json
+from datetime import datetime
 
 from django.contrib import messages
 from django.db import transaction
@@ -285,6 +286,7 @@ def _setup_initial(match):
         return {
             "title": match.title,
             "date": match.date,
+            "match_time": match.match_time,
             "participants": list(match.participants.values_list("pk", flat=True)),
             "red_count": match.red_count,
             "red_formation": match.red_formation,
@@ -296,6 +298,7 @@ def _setup_initial(match):
     return {
         "title": "队内对抗赛",
         "date": timezone.localdate(),
+        "match_time": None,
         "red_count": DEFAULT_COUNTS["red"],
         "red_formation": DEFAULT_FORMATIONS["red"],
         "red_color": DEFAULT_RED,
@@ -329,6 +332,7 @@ def match_setup(request, pk=None):
                 match = Match(
                     title=data["title"],
                     date=data["date"],
+                    match_time=data["match_time"],
                     red_count=new_counts["red"],
                     green_count=new_counts["green"],
                     red_formation=new_formations["red"],
@@ -355,6 +359,7 @@ def match_setup(request, pk=None):
                 )
                 match.title = data["title"]
                 match.date = data["date"]
+                match.match_time = data["match_time"]
                 match.red_count = new_counts["red"]
                 match.green_count = new_counts["green"]
                 match.red_formation = new_formations["red"]
@@ -484,6 +489,8 @@ def match_board(request, pk):
     board_payload = {
         "saveUrl": reverse("team:match_lineup", args=[match.pk]),
         "predictUrl": reverse("team:match_predict", args=[match.pk]),
+        "matchTime": match.match_time.strftime("%H:%M") if match.match_time else "",
+        "matchDate": match.date.strftime("%Y-%m-%d"),
         "teams": teams_payload,
         "players": {
             str(player.pk): {
@@ -563,14 +570,40 @@ def match_lineup(request, pk):
     if free_errors:
         return JsonResponse({"ok": False, "errors": free_errors}, status=400)
 
+    new_match_time = match.match_time
+    if "matchTime" in body:
+        raw_match_time = body["matchTime"]
+        if raw_match_time in (None, ""):
+            new_match_time = None
+        elif isinstance(raw_match_time, str):
+            try:
+                new_match_time = datetime.strptime(
+                    raw_match_time.strip(), "%H:%M"
+                ).time()
+            except ValueError:
+                return JsonResponse(
+                    {
+                        "ok": False,
+                        "errors": ["比赛时间格式不正确，请使用 HH:MM 格式。"],
+                    },
+                    status=400,
+                )
+        else:
+            return JsonResponse(
+                {"ok": False, "errors": ["比赛时间格式不正确，请使用 HH:MM 格式。"]},
+                status=400,
+            )
+
     match.lineup = cleaned
     match.free_positions = cleaned_free
+    match.match_time = new_match_time
     match.red_formation = effective_formations["red"]
     match.green_formation = effective_formations["green"]
     match.save(
         update_fields=[
             "lineup",
             "free_positions",
+            "match_time",
             "red_formation",
             "green_formation",
             "updated_at",
@@ -582,6 +615,9 @@ def match_lineup(request, pk):
             "lineup": cleaned,
             "formations": effective_formations,
             "freePositions": cleaned_free,
+            "matchTime": new_match_time.strftime("%H:%M")
+            if new_match_time
+            else "",
         }
     )
 
