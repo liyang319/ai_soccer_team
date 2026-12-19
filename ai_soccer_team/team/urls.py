@@ -9,6 +9,7 @@ urlpatterns = [
     path("players/", views.player_list, name="player_list"),
     path("players/new/", views.player_create, name="player_create"),
     path("players/import/", views.player_import, name="player_import"),
+    path("players/<int:pk>/", views.player_detail, name="player_detail"),
     path("players/<int:pk>/edit/", views.player_edit, name="player_edit"),
     path("players/<int:pk>/delete/", views.player_delete, name="player_delete"),
     path("players/<int:pk>/stats/", views.player_stats, name="player_stats"),

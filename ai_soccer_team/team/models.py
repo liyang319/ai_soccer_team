@@ -17,6 +17,42 @@ class Player(models.Model):
     assists = models.PositiveIntegerField("助攻", default=0)
     appearances = models.PositiveIntegerField("出场", default=0)
     note = models.CharField("备注", max_length=100, blank=True, default="")
+    wins = models.PositiveIntegerField("胜", default=0)
+    draws = models.PositiveIntegerField("平", default=0)
+    losses = models.PositiveIntegerField("负", default=0)
+    points = models.PositiveIntegerField("积分", default=0)
+    points_rank = models.PositiveSmallIntegerField(
+        "积分排名", null=True, blank=True
+    )
+    win_rate = models.DecimalField(
+        "胜率", max_digits=7, decimal_places=4, null=True, blank=True
+    )
+    attendance_rate = models.DecimalField(
+        "出勤率", max_digits=7, decimal_places=4, null=True, blank=True
+    )
+    unbeaten_rate = models.DecimalField(
+        "不败率", max_digits=7, decimal_places=4, null=True, blank=True
+    )
+    goal_contributions = models.PositiveIntegerField("参与进球", default=0)
+    goals_per_match = models.DecimalField(
+        "场均进球", max_digits=7, decimal_places=4, null=True, blank=True
+    )
+    assists_per_match = models.DecimalField(
+        "场均助攻", max_digits=7, decimal_places=4, null=True, blank=True
+    )
+    goal_contributions_per_match = models.DecimalField(
+        "场均参与进球", max_digits=7, decimal_places=4, null=True, blank=True
+    )
+    points_per_match = models.DecimalField(
+        "场均积分", max_digits=7, decimal_places=4, null=True, blank=True
+    )
+    match_points = models.PositiveIntegerField("比赛分", default=0)
+    bonus_points = models.PositiveIntegerField("加分", default=0)
+    friendly_points = models.PositiveIntegerField("友谊赛分", default=0)
+    referee_count = models.PositiveIntegerField("执裁次数", default=0)
+    yellow_cards = models.PositiveIntegerField("黄牌", default=0)
+    red_cards = models.PositiveIntegerField("红牌", default=0)
+    own_goals = models.PositiveIntegerField("乌龙球", default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

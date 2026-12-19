@@ -52,6 +52,9 @@
           <th scope="col">赛季进球</th>
           <th scope="col">赛季助攻</th>
           <th scope="col">赛季出场</th>
+          <th scope="col">胜率</th>
+          <th scope="col">积分</th>
+          <th scope="col">排名</th>
           <th scope="col" class="col-actions">操作</th>
         </tr>
       </thead>
@@ -63,7 +66,7 @@
           </td>
           <td>
             <div class="player-identity">
-              <span class="player-name">{{ player.name }}</span>
+              <a class="player-name player-name-link" href="{% url 'team:player_detail' player.pk %}">{{ player.name }}</a>
               {% if player.note %}<span class="player-note">{{ player.note }}</span>{% endif %}
             </div>
           </td>
@@ -118,8 +121,12 @@
               </form>
             </div>
           </td>
+          <td class="stat-readonly">{{ player.win_rate|percent_1 }}</td>
+          <td class="stat-readonly"><strong>{{ player.points }}</strong></td>
+          <td class="stat-readonly">{{ player.points_rank|rank_display }}</td>
           <td class="col-actions">
             <div class="row-actions">
+              <a class="btn btn-ghost btn-sm" href="{% url 'team:player_detail' player.pk %}">详情</a>
               <a class="btn btn-ghost btn-sm" href="{% url 'team:player_edit' player.pk %}">编辑</a>
               <form method="post" action="{% url 'team:player_delete' player.pk %}" data-confirm="确定删除 {{ player.number }}号 {{ player.name }} 吗？该球员会同时从所有比赛的名单和阵容中移除。">
                 {% csrf_token %}

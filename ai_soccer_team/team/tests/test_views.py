@@ -1,5 +1,6 @@
 import json
 from datetime import date, time
+from decimal import Decimal
 
 from django.test import TestCase
 from django.urls import reverse
@@ -68,11 +69,21 @@ class PageTests(TestCase):
         player.assists = 2
         player.appearances = 4
         player.note = "绿衣 10 号"
+        player.win_rate = Decimal("0.4583")
+        player.points = 102
+        player.points_rank = 4
         player.save()
         response = self.client.get(reverse("team:player_list"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, player.name)
         self.assertContains(response, "绿衣 10 号")
+        self.assertContains(response, "45.8%")
+        self.assertContains(response, "胜率")
+        self.assertContains(response, "积分")
+        self.assertContains(response, "排名")
+        self.assertContains(
+            response, reverse("team:player_detail", args=[player.pk])
+        )
         self.assertContains(response, 'data-field="appearances"')
         self.assertEqual(
             response.context["summary"],
@@ -480,6 +491,84 @@ class PlayerViewTests(TestCase):
         player = Player.objects.create(name="甲", number=7)
         response = self.client.get(reverse("team:player_stats", args=[player.pk]))
         self.assertEqual(response.status_code, 405)
+
+
+class PlayerDetailViewTests(TestCase):
+    def test_detail_shows_all_groups_and_formatted_values(self):
+        player = Player.objects.create(
+            name="天华",
+            number=10,
+            goals=105,
+            assists=52,
+            appearances=48,
+            note="绿衣 10 号",
+            wins=22,
+            draws=9,
+            losses=17,
+            points=102,
+            points_rank=4,
+            win_rate=Decimal("0.4583"),
+            attendance_rate=Decimal("0.9057"),
+            unbeaten_rate=Decimal("0.6458"),
+            goal_contributions=157,
+            goals_per_match=Decimal("2.1875"),
+            assists_per_match=Decimal("1.0833"),
+            goal_contributions_per_match=Decimal("3.2708"),
+            points_per_match=Decimal("2.1250"),
+            match_points=102,
+            bonus_points=1,
+            friendly_points=4,
+            referee_count=7,
+            yellow_cards=1,
+            red_cards=1,
+            own_goals=1,
+        )
+        response = self.client.get(
+            reverse("team:player_detail", args=[player.pk])
+        )
+        self.assertEqual(response.status_code, 200)
+        for text in (
+            "天华",
+            "绿衣 10 号",
+            "基础数据",
+            "赛季战绩",
+            "场均数据",
+            "比赛分与纪律",
+            "45.8%",
+            "90.6%",
+            "64.6%",
+            "2.19",
+            "1.08",
+            "3.27",
+            "2.13",
+            "102",
+            "157",
+            "比赛分",
+            "执裁次数",
+            "黄牌",
+            "红牌",
+            "乌龙球",
+            "编辑基础信息",
+            "返回球员库",
+        ):
+            with self.subTest(text=text):
+                self.assertContains(response, text)
+
+    def test_detail_shows_unavailable_and_empty_markers(self):
+        player = Player.objects.create(name="红光", number=56)
+        response = self.client.get(
+            reverse("team:player_detail", args=[player.pk])
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "暂无")
+        self.assertContains(response, "<dd>—</dd>", html=False)
+        self.assertNotContains(response, "0.0%")
+
+    def test_detail_404(self):
+        response = self.client.get(
+            reverse("team:player_detail", args=[999999])
+        )
+        self.assertEqual(response.status_code, 404)
 
 
 class MatchSetupViewTests(TestCase):

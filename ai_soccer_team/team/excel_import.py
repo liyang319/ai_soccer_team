@@ -1,4 +1,6 @@
+import math
 import re
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from django.db import transaction
 from openpyxl import load_workbook
@@ -11,6 +13,7 @@ HEADER_ROW = 6
 FIRST_DATA_ROW = 7
 LAST_DATA_ROW = 74
 IMPORT_MODES = ("append", "overwrite")
+NULL_TOKENS = {"暂无", "—", "-"}
 
 REQUIRED_HEADER_LABELS = {
     "name": "姓名",
@@ -18,7 +21,30 @@ REQUIRED_HEADER_LABELS = {
     "goals": "进球",
     "assists": "助攻",
     "appearances": "出场（场）",
+    "note": "其他号码",
+    "win_rate": "胜率",
+    "wins": "胜",
+    "draws": "平",
+    "losses": "负",
+    "points": "积分",
+    "points_rank": "积分排名",
+    "attendance_rate": "出勤率",
+    "unbeaten_rate": "不败率",
+    "goal_contributions": "参与进球",
+    "goals_per_match": "场均进球",
+    "assists_per_match": "场均助攻",
+    "goal_contributions_per_match": "场均参与进球",
+    "points_per_match": "场均积分",
+    "match_points": "比赛分",
+    "bonus_points": "加分",
+    "friendly_points": "友谊赛分",
+    "referee_count": "执裁次数",
+    "yellow_cards": "黄牌",
+    "red_cards": "红牌",
+    "own_goals": "乌龙球",
 }
+
+PLAYER_RECORD_FIELDS = tuple(REQUIRED_HEADER_LABELS.keys())
 
 _HEADER_MAP = {
     "姓名": "name",
@@ -29,7 +55,57 @@ _HEADER_MAP = {
     "出场": "appearances",
     "其他号码": "note",
     "备注": "note",
+    "胜率": "win_rate",
+    "胜": "wins",
+    "平": "draws",
+    "负": "losses",
+    "积分": "points",
+    "积分排名": "points_rank",
+    "出勤率": "attendance_rate",
+    "不败率": "unbeaten_rate",
+    "参与进球": "goal_contributions",
+    "场均进球": "goals_per_match",
+    "场均助攻": "assists_per_match",
+    "场均参与进球": "goal_contributions_per_match",
+    "场均积分": "points_per_match",
+    "比赛分": "match_points",
+    "加分": "bonus_points",
+    "友谊赛分": "friendly_points",
+    "执裁次数": "referee_count",
+    "黄牌": "yellow_cards",
+    "红牌": "red_cards",
+    "乌龙球": "own_goals",
 }
+
+_INTEGER_FIELDS = (
+    ("number", "号码", 1, 99),
+    ("goals", "进球", 0, None),
+    ("assists", "助攻", 0, None),
+    ("appearances", "出场（场）", 0, None),
+    ("wins", "胜", 0, None),
+    ("draws", "平", 0, None),
+    ("losses", "负", 0, None),
+    ("points", "积分", 0, None),
+    ("goal_contributions", "参与进球", 0, None),
+    ("match_points", "比赛分", 0, None),
+    ("bonus_points", "加分", 0, None),
+    ("friendly_points", "友谊赛分", 0, None),
+    ("referee_count", "执裁次数", 0, None),
+    ("yellow_cards", "黄牌", 0, None),
+    ("red_cards", "红牌", 0, None),
+    ("own_goals", "乌龙球", 0, None),
+)
+_RATE_FIELDS = (
+    ("win_rate", "胜率"),
+    ("attendance_rate", "出勤率"),
+    ("unbeaten_rate", "不败率"),
+)
+_AVERAGE_FIELDS = (
+    ("goals_per_match", "场均进球"),
+    ("assists_per_match", "场均助攻"),
+    ("goal_contributions_per_match", "场均参与进球"),
+    ("points_per_match", "场均积分"),
+)
 
 _HEADER_SPACE_RE = re.compile(r"\s+")
 _INTEGER_RE = re.compile(r"[+-]?\d+")
@@ -61,22 +137,17 @@ def _is_blank(value):
     return value is None or (isinstance(value, str) and not value.strip())
 
 
-def _parse_integer(
-    value, label, row_number, errors, *, min_value=0, max_value=None, required=False
-):
+def _parse_required_integer(value, label, row_number, errors, *, min_value, max_value):
     if _is_blank(value):
-        if required:
-            errors.append(f"第 {row_number} 行「{label}」不能为空。")
-            return None
-        return 0
-
+        errors.append(f"第 {row_number} 行「{label}」不能为空。")
+        return None
     if isinstance(value, bool):
         errors.append(f"第 {row_number} 行「{label}」必须为整数。")
         return None
     if isinstance(value, int):
         number = value
     elif isinstance(value, float):
-        if not value.is_integer():
+        if not math.isfinite(value) or not value.is_integer():
             errors.append(f"第 {row_number} 行「{label}」必须为整数。")
             return None
         number = int(value)
@@ -96,9 +167,82 @@ def _parse_integer(
                 f"第 {row_number} 行「{label}」必须是 {min_value}–{max_value} 之间的整数。"
             )
         else:
-            errors.append(f"第 {row_number} 行「{label}」必须是不小于 {min_value} 的整数。")
+            errors.append(
+                f"第 {row_number} 行「{label}」必须是不小于 {min_value} 的整数。"
+            )
         return None
     return number
+
+
+def _parse_rank(value, row_number, errors):
+    if _is_blank(value):
+        return None
+    if isinstance(value, str) and value.strip() in NULL_TOKENS:
+        return None
+    if isinstance(value, bool):
+        errors.append(f"第 {row_number} 行「积分排名」必须为整数。")
+        return None
+    if isinstance(value, int):
+        number = value
+    elif isinstance(value, float):
+        if not math.isfinite(value) or not value.is_integer():
+            errors.append(f"第 {row_number} 行「积分排名」必须为整数。")
+            return None
+        number = int(value)
+    elif isinstance(value, str):
+        text = value.strip()
+        if not _INTEGER_RE.fullmatch(text):
+            errors.append(f"第 {row_number} 行「积分排名」必须为整数。")
+            return None
+        number = int(text)
+    else:
+        errors.append(f"第 {row_number} 行「积分排名」必须为整数。")
+        return None
+    if number <= 0 or number > 9999:
+        errors.append(f"第 {row_number} 行「积分排名」必须为 1–9999 之间的整数。")
+        return None
+    return number
+
+
+def _parse_decimal(value, label, row_number, errors, *, max_value=None):
+    if _is_blank(value):
+        errors.append(
+            f"第 {row_number} 行「{label}」不能为空（无数据请填写「暂无」）。"
+        )
+        return None
+    if isinstance(value, bool):
+        errors.append(f"第 {row_number} 行「{label}」必须为数字或「暂无」。")
+        return None
+    if isinstance(value, str):
+        text = value.strip()
+        if text in NULL_TOKENS:
+            return None
+        try:
+            number = Decimal(text)
+        except InvalidOperation:
+            errors.append(f"第 {row_number} 行「{label}」必须为数字或「暂无」。")
+            return None
+    elif isinstance(value, (int, float)):
+        if isinstance(value, float) and not math.isfinite(value):
+            errors.append(f"第 {row_number} 行「{label}」必须为有效数字。")
+            return None
+        number = Decimal(str(value))
+    elif isinstance(value, Decimal):
+        number = value
+    else:
+        errors.append(f"第 {row_number} 行「{label}」必须为数字或「暂无」。")
+        return None
+
+    if not number.is_finite():
+        errors.append(f"第 {row_number} 行「{label}」必须为有效数字。")
+        return None
+    if number < 0:
+        errors.append(f"第 {row_number} 行「{label}」不能为负数。")
+        return None
+    if max_value is not None and number > max_value:
+        errors.append(f"第 {row_number} 行「{label}」必须在 0–1 之间。")
+        return None
+    return number.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
 
 
 def parse_roster_excel(file_obj):
@@ -110,11 +254,11 @@ def parse_roster_excel(file_obj):
         ) from exc
 
     try:
-        worksheet = (
-            workbook[SHEET_NAME] if SHEET_NAME in workbook.sheetnames else workbook.active
-        )
-        if worksheet is None:
-            raise RosterImportError("Excel 文件中没有可读取的工作表。")
+        if SHEET_NAME not in workbook.sheetnames:
+            raise RosterImportError(
+                f"Excel 文件中缺少「{SHEET_NAME}」工作表，请使用四表版模板。"
+            )
+        worksheet = workbook[SHEET_NAME]
 
         header_values = next(
             worksheet.iter_rows(
@@ -141,8 +285,6 @@ def parse_roster_excel(file_obj):
                 f"第 6 行表头缺少必要列：{'、'.join(missing)}。"
             )
 
-        note_index = header_columns.get("note")
-
         def cell(row, field):
             index = header_columns.get(field)
             if index is None or index >= len(row):
@@ -159,34 +301,22 @@ def parse_roster_excel(file_obj):
             ),
             start=FIRST_DATA_ROW,
         ):
-            raw_name = cell(row, "name")
-            raw_number = cell(row, "number")
-            raw_goals = cell(row, "goals")
-            raw_assists = cell(row, "assists")
-            raw_appearances = cell(row, "appearances")
-            raw_note = cell(row, "note") if note_index is not None else None
-
-            name = normalize_player_name(_cell_text(raw_name))
+            raw_values = {
+                field: cell(row, field) for field in PLAYER_RECORD_FIELDS
+            }
+            name = normalize_player_name(_cell_text(raw_values["name"]))
             if name in ("合计", "总计"):
                 break
-            if all(
-                _is_blank(value)
-                for value in (
-                    raw_name,
-                    raw_number,
-                    raw_goals,
-                    raw_assists,
-                    raw_appearances,
-                    raw_note,
-                )
-            ):
+            if all(_is_blank(value) for value in raw_values.values()):
                 continue
 
             row_errors = []
             if not name:
                 row_errors.append(f"第 {row_number} 行「姓名」不能为空。")
             elif len(name) > 50:
-                row_errors.append(f"第 {row_number} 行「姓名」不能超过 50 个字符。")
+                row_errors.append(
+                    f"第 {row_number} 行「姓名」不能超过 50 个字符。"
+                )
             elif name in seen_names:
                 row_errors.append(
                     f"第 {row_number} 行球员「{name}」在文件中重复"
@@ -195,43 +325,46 @@ def parse_roster_excel(file_obj):
             else:
                 seen_names[name] = row_number
 
-            number = _parse_integer(
-                raw_number,
-                "号码",
-                row_number,
-                row_errors,
-                min_value=1,
-                max_value=99,
-                required=True,
-            )
-            goals = _parse_integer(raw_goals, "进球", row_number, row_errors)
-            assists = _parse_integer(raw_assists, "助攻", row_number, row_errors)
-            appearances = _parse_integer(
-                raw_appearances, "出场（场）", row_number, row_errors
+            values = {"name": name}
+            for field, label, min_value, max_value in _INTEGER_FIELDS:
+                values[field] = _parse_required_integer(
+                    raw_values[field],
+                    label,
+                    row_number,
+                    row_errors,
+                    min_value=min_value,
+                    max_value=max_value,
+                )
+
+            values["points_rank"] = _parse_rank(
+                raw_values["points_rank"], row_number, row_errors
             )
 
-            note = None
-            if note_index is not None:
-                note = _cell_text(raw_note)
-                if len(note) > 100:
-                    row_errors.append(
-                        f"第 {row_number} 行「其他号码」不能超过 100 个字符。"
-                    )
+            for field, label in _RATE_FIELDS:
+                values[field] = _parse_decimal(
+                    raw_values[field],
+                    label,
+                    row_number,
+                    row_errors,
+                    max_value=Decimal("1"),
+                )
+
+            for field, label in _AVERAGE_FIELDS:
+                values[field] = _parse_decimal(
+                    raw_values[field], label, row_number, row_errors
+                )
+
+            note = _cell_text(raw_values["note"])
+            if len(note) > 100:
+                row_errors.append(
+                    f"第 {row_number} 行「其他号码」不能超过 100 个字符。"
+                )
+            values["note"] = note
 
             if row_errors:
                 errors.extend(row_errors)
                 continue
-
-            records.append(
-                {
-                    "name": name,
-                    "number": number,
-                    "goals": goals,
-                    "assists": assists,
-                    "appearances": appearances,
-                    "note": note,
-                }
-            )
+            records.append(values)
 
         if errors:
             raise RosterImportError(errors)
@@ -240,6 +373,19 @@ def parse_roster_excel(file_obj):
         return records
     finally:
         workbook.close()
+
+
+def _record_values(record):
+    values = {"note": record.get("note") or ""}
+    for field, _label, _min_value, _max_value in _INTEGER_FIELDS:
+        if field == "number":
+            values[field] = record.get(field)
+        else:
+            values[field] = record.get(field, 0)
+    values["points_rank"] = record.get("points_rank")
+    for field, _label in _RATE_FIELDS + _AVERAGE_FIELDS:
+        values[field] = record.get(field)
+    return values
 
 
 @transaction.atomic
@@ -255,35 +401,16 @@ def import_roster(records, mode):
     for record in records:
         name = normalize_player_name(record["name"])
         imported_names.add(name)
+        values = _record_values(record)
         player = existing.get(name)
         if player is None:
-            player = Player.objects.create(
-                name=name,
-                number=record["number"],
-                goals=record["goals"],
-                assists=record["assists"],
-                appearances=record["appearances"],
-                note=record.get("note") or "",
-            )
+            player = Player.objects.create(name=name, **values)
             existing[name] = player
             created += 1
         else:
-            player.number = record["number"]
-            player.goals = record["goals"]
-            player.assists = record["assists"]
-            player.appearances = record["appearances"]
-            if record.get("note") is not None:
-                player.note = record["note"]
-            player.save(
-                update_fields=[
-                    "number",
-                    "goals",
-                    "assists",
-                    "appearances",
-                    "note",
-                    "updated_at",
-                ]
-            )
+            for field, value in values.items():
+                setattr(player, field, value)
+            player.save(update_fields=list(values.keys()) + ["updated_at"])
             updated += 1
 
     removed = 0

@@ -99,6 +99,11 @@ def player_edit(request, pk):
     return _player_form_view(request, player)
 
 
+def player_detail(request, pk):
+    player = get_object_or_404(Player, pk=pk)
+    return render(request, "team/player_detail.html", {"player": player})
+
+
 @require_POST
 def player_delete(request, pk):
     player = get_object_or_404(Player, pk=pk)

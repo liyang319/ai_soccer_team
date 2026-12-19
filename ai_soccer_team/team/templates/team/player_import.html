@@ -19,13 +19,13 @@
   <div class="import-layout">
     <section class="card import-guide">
       <h2>文件格式要求</h2>
-      <p class="import-guide-lead">上传文件格式与 <strong>柏林FC-2026赛季球员数据.xlsx</strong> 保持一致：</p>
+      <p class="import-guide-lead">上传文件格式与 <strong>柏林FC-2026赛季球员数据（四表版）.xlsx</strong> 保持一致：</p>
       <ul class="format-list">
         <li>
           <span class="format-index" aria-hidden="true">01</span>
           <div>
             <strong>工作表</strong>
-            <p>优先读取「在册球员」工作表；若不存在则读取当前活动工作表。「名册外球员」等其他工作表会被忽略。</p>
+            <p>只读取「在册球员」工作表；「名册外球员」「逐场数据」「加分明细」等其他工作表会被忽略。</p>
           </div>
         </li>
         <li>
@@ -39,14 +39,14 @@
           <span class="format-index" aria-hidden="true">03</span>
           <div>
             <strong>列含义</strong>
-            <p>必须包含：姓名、号码、进球、助攻、出场（场）；选填：其他号码（保存为球员备注，最多 100 字）。</p>
+            <p>需包含 26 列：姓名、号码、进球、助攻、出场（场）、其他号码、胜率、胜、平、负、积分、积分排名、出勤率、不败率、参与进球、场均进球、场均助攻、场均参与进球、场均积分、比赛分、加分、友谊赛分、执裁次数、黄牌、红牌、乌龙球。</p>
           </div>
         </li>
         <li>
           <span class="format-index" aria-hidden="true">04</span>
           <div>
             <strong>数据校验</strong>
-            <p>号码为 1–99 的整数且允许重复；文件内姓名不可重复；进球、助攻、出场为非负整数，空白按 0 处理。</p>
+            <p>号码为 1–99 的整数且允许重复；文件内姓名不可重复；胜率/出勤率/不败率为 0–1 小数（显示为百分比）；场均列与「暂无」规则按原表导入；其余统计列必须为非负整数。</p>
           </div>
         </li>
       </ul>
@@ -86,12 +86,12 @@
           <button type="submit" name="mode" value="append" class="mode-button mode-button-append">
             <span class="mode-kicker">保留现有球员</span>
             <strong>续增导入</strong>
-            <span class="mode-desc">同名球员用 Excel 数据覆盖，Excel 中的新姓名追加到球员库；未出现在 Excel 中的现有球员保持不变。</span>
+            <span class="mode-desc">同名球员的全部数据用 Excel 完全覆盖，Excel 中的新姓名追加到球员库；未出现在 Excel 中的现有球员及其比赛关联保持不变。</span>
           </button>
-          <button type="submit" name="mode" value="overwrite" class="mode-button mode-button-overwrite" data-confirm="覆盖导入将以 Excel 名单为准：同名球员原地更新并保留比赛关联；Excel 中不存在的现有球员会被删除，并从相关比赛的参赛名单与阵容中移除。确定继续吗？">
+          <button type="submit" name="mode" value="overwrite" class="mode-button mode-button-overwrite" data-confirm="覆盖导入将以 Excel 名单为准：同名球员的全部数据会被 Excel 覆盖并保留比赛关联；Excel 中不存在的现有球员及其比赛关联会被删除。确定继续吗？">
             <span class="mode-kicker">以 Excel 名单同步</span>
             <strong>覆盖导入</strong>
-            <span class="mode-desc">同名球员原地更新并保留比赛关联；Excel 中没有的现有球员会被移除；Excel 中的新姓名新增。</span>
+            <span class="mode-desc">同名球员的全部数据用 Excel 完全覆盖并保留比赛关联；Excel 中没有的现有球员及其比赛关联会被移除；Excel 中的新姓名新增。</span>
           </button>
         </div>
 

@@ -5,7 +5,19 @@ from .models import Match, Player
 
 @admin.register(Player)
 class PlayerAdmin(admin.ModelAdmin):
-    list_display = ("number", "name", "appearances", "goals", "assists", "note")
+    list_display = (
+        "number",
+        "name",
+        "wins",
+        "draws",
+        "losses",
+        "points",
+        "points_rank",
+        "goals",
+        "assists",
+        "appearances",
+        "note",
+    )
     search_fields = ("name",)
     ordering = ("number",)
 
