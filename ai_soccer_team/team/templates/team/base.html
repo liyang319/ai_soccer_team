@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}绿茵排阵{% endblock %} · 球队管理</title>
+  <title>{% block title %}战术板{% endblock %} · 柏林足球俱乐部</title>
   <link rel="icon" type="image/svg+xml" href="{% static 'team/img/favicon.svg' %}">
   <link rel="stylesheet" href="{% versioned_static 'team/css/app.css' %}">
   {% block extra_head %}{% endblock %}
@@ -12,16 +12,12 @@
 <body class="{% block body_class %}{% endblock %}">
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="{% url 'team:match_list' %}">
+      <a class="brand" href="{% url 'team:match_list' %}" aria-label="柏林足球俱乐部——战术板">
         <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
-            <circle cx="12" cy="12" r="10"/>
-            <path d="M12 7.4l3.3 2.4-1.3 3.9h-4L8.7 9.8z" fill="currentColor" stroke="none"/>
-            <path d="M12 2v5.4M4.1 9.1l4.6.7M19.9 9.1l-4.6.7M7.2 20.2l3-6.5M16.8 20.2l-3-6.5"/>
-          </svg>
+          <img src="{% versioned_static 'team/img/team_logo.png' %}" alt="">
         </span>
         <span class="brand-text">
-          <strong>绿茵排阵</strong>
+          <strong>柏林足球俱乐部——战术板</strong>
           <small>球队管理与阵容看板</small>
         </span>
       </a>

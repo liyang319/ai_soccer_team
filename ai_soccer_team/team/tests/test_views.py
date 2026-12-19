@@ -136,8 +136,13 @@ class PageTests(TestCase):
         self.assertContains(response, 'id="ai-modal"')
         self.assertContains(response, "pitch-team-tag-left")
         self.assertContains(response, "pitch-team-tag-right")
-        self.assertContains(response, "红队 · 左半场")
-        self.assertContains(response, "绿队 · 右半场")
+        self.assertContains(response, ">红队</span>")
+        self.assertContains(response, ">绿队</span>")
+        self.assertNotContains(response, "左半场")
+        self.assertNotContains(response, "右半场")
+        self.assertContains(response, 'id="board-screenshot-btn"')
+        self.assertContains(response, "柏林足球俱乐部——战术板")
+        self.assertContains(response, "team/img/team_logo.png")
 
         formation_slots = payload["teams"]["red"]["formationSlots"]
         self.assertEqual(set(formation_slots), set(formations_for_count(9)))

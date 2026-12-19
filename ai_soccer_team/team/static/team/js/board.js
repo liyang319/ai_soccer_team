@@ -12,6 +12,7 @@
     const retryBtn = document.getElementById("retry-save");
     const resetBtn = document.getElementById("reset-lineup");
     const aiBtn = document.getElementById("ai-predict-btn");
+    const boardShotBtn = document.getElementById("board-screenshot-btn");
     const aiModal = document.getElementById("ai-modal");
     const aiModalBody = document.getElementById("ai-modal-body");
     const csrfHolder = document.getElementById("csrf-holder");
@@ -1277,6 +1278,7 @@
     let aiLastFocused = null;
     let lastPrediction = null;
     let aiScreenshotBusy = false;
+    let boardScreenshotBusy = false;
 
     function makeEl(tag, className, text) {
       const node = document.createElement(tag);
@@ -1659,6 +1661,14 @@
 
     function safeCanvasColor(value, fallback) {
       return /^#[0-9a-fA-F]{6}$/.test(String(value || "")) ? value : fallback;
+    }
+
+    function hexToRgba(hex, alpha) {
+      const color = safeCanvasColor(hex, "#0f5c3f");
+      const r = parseInt(color.slice(1, 3), 16);
+      const g = parseInt(color.slice(3, 5), 16);
+      const b = parseInt(color.slice(5, 7), 16);
+      return "rgba(" + r + ", " + g + ", " + b + ", " + alpha + ")";
     }
 
     function roundRectPath(ctx, x, y, width, height, radius) {
@@ -2142,7 +2152,7 @@
       ctx.fillStyle = "#9aa9a0";
       ctx.font = canvasFont(500, 11);
       ctx.textAlign = "right";
-      ctx.fillText("由 DeepSeek 生成 · 绿茵排阵", WIDTH - PAD, y + 12);
+      ctx.fillText("由 DeepSeek 生成 · 柏林足球俱乐部——战术板", WIDTH - PAD, y + 12);
       ctx.textAlign = "left";
       y += 28;
 
@@ -2213,6 +2223,435 @@
         window.showToast("生成预测图片失败，请重试。", "error");
       } finally {
         aiScreenshotBusy = false;
+      }
+    }
+
+    function buildFormationCanvas() {
+      const WIDTH = 1320;
+      const PAD = 44;
+      const CONTENT_W = WIDTH - PAD * 2;
+      const PITCH_H = 720;
+      const SCALE = 2;
+      const names = {
+        red: teams.red.name || "红队",
+        green: teams.green.name || "绿队",
+      };
+      const redColor = safeCanvasColor(teams.red.color, "#e53935");
+      const greenColor = safeCanvasColor(teams.green.color, "#2e7d32");
+      const redText = safeCanvasColor(teams.red.textColor, "#ffffff");
+      const greenText = safeCanvasColor(teams.green.textColor, "#ffffff");
+      const matchTitleEl = document.querySelector(".board-heading h1");
+      const matchTitle =
+        (matchTitleEl ? matchTitleEl.textContent : "").trim() || "比赛阵型";
+      const now = new Date();
+      const pad2 = function (number) {
+        return String(number).padStart(2, "0");
+      };
+      const generatedText =
+        "生成时间 " +
+        now.getFullYear() +
+        "-" +
+        pad2(now.getMonth() + 1) +
+        "-" +
+        pad2(now.getDate()) +
+        " " +
+        pad2(now.getHours()) +
+        ":" +
+        pad2(now.getMinutes());
+
+      const measureCanvas = document.createElement("canvas");
+      const measureCtx = measureCanvas.getContext("2d");
+      if (!measureCtx) {
+        throw new Error("无法创建画布");
+      }
+      const assigned = getAssignedPlayerIds();
+      const benchPlayers = allPlayers.filter(function (player) {
+        return !assigned.has(player.id);
+      });
+      let benchText = "备选区：无（全部参赛球员已排入阵容）";
+      if (benchPlayers.length) {
+        benchText =
+          "备选区（" +
+          benchPlayers.length +
+          " 人）：" +
+          benchPlayers
+            .map(function (player) {
+              return player.number + "号 " + player.name;
+            })
+            .join("、");
+      }
+      measureCtx.font = canvasFont(500, 13);
+      const benchLines = wrapCanvasLines(measureCtx, benchText, CONTENT_W);
+      const benchLineHeight = 21;
+      const headerH = 108;
+      const teamRowY = headerH + 22;
+      const teamRowH = 64;
+      const pitchY = teamRowY + teamRowH + 14;
+      const benchY = pitchY + PITCH_H + 16;
+      const footerY = benchY + benchLines.length * benchLineHeight + 18;
+      const totalHeight = Math.ceil(footerY + 42);
+
+      const canvas = document.createElement("canvas");
+      canvas.width = WIDTH * SCALE;
+      canvas.height = totalHeight * SCALE;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        throw new Error("无法创建画布");
+      }
+      ctx.scale(SCALE, SCALE);
+      ctx.textBaseline = "alphabetic";
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, WIDTH, totalHeight);
+
+      const headerGradient = ctx.createLinearGradient(0, 0, WIDTH, headerH);
+      headerGradient.addColorStop(0, "#0b3d2a");
+      headerGradient.addColorStop(1, "#14694a");
+      ctx.fillStyle = headerGradient;
+      ctx.fillRect(0, 0, WIDTH, headerH);
+      ctx.fillStyle = "#bff3d7";
+      ctx.font = canvasFont(700, 14);
+      ctx.fillText("柏林足球俱乐部——战术板", PAD, 37);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = canvasFont(800, 30);
+      ctx.fillText(fitCanvasText(ctx, matchTitle, CONTENT_W - 230), PAD, 79);
+      ctx.fillStyle = "rgba(255,255,255,0.78)";
+      ctx.font = canvasFont(500, 13);
+      ctx.textAlign = "right";
+      ctx.fillText(generatedText, WIDTH - PAD, 37);
+      ctx.textAlign = "left";
+
+      ctx.beginPath();
+      ctx.arc(PAD + 10, teamRowY + 22, 9, 0, Math.PI * 2);
+      ctx.fillStyle = redColor;
+      ctx.fill();
+      ctx.fillStyle = "#14231b";
+      ctx.font = canvasFont(800, 20);
+      ctx.fillText(names.red, PAD + 28, teamRowY + 29);
+      ctx.font = canvasFont(500, 13);
+      ctx.fillStyle = "#7b8b81";
+      ctx.fillText(
+        formationLabel(teams.red.formation) +
+          " · " +
+          teams.red.count +
+          " 人制 · 已排 " +
+          Object.keys(lineup.red).length +
+          "/" +
+          teams.red.count,
+        PAD,
+        teamRowY + 53
+      );
+
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#14231b";
+      ctx.font = canvasFont(800, 20);
+      ctx.fillText(names.green, WIDTH - PAD - 28, teamRowY + 29);
+      ctx.beginPath();
+      ctx.arc(WIDTH - PAD - 10, teamRowY + 22, 9, 0, Math.PI * 2);
+      ctx.fillStyle = greenColor;
+      ctx.fill();
+      ctx.font = canvasFont(500, 13);
+      ctx.fillStyle = "#7b8b81";
+      ctx.fillText(
+        formationLabel(teams.green.formation) +
+          " · " +
+          teams.green.count +
+          " 人制 · 已排 " +
+          Object.keys(lineup.green).length +
+          "/" +
+          teams.green.count,
+        WIDTH - PAD,
+        teamRowY + 53
+      );
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#0f5c3f";
+      ctx.font = canvasFont(700, 13);
+      ctx.fillText("阵型图", WIDTH / 2, teamRowY + 36);
+      ctx.textAlign = "left";
+
+      const pitchX = PAD;
+      const pitchW = CONTENT_W;
+      const pitchTop = pitchY;
+      const centerX = pitchX + pitchW / 2;
+      const centerY = pitchTop + PITCH_H / 2;
+
+      ctx.save();
+      roundRectPath(ctx, pitchX, pitchTop, pitchW, PITCH_H, 20);
+      ctx.clip();
+      ctx.fillStyle = "#1c7f4f";
+      ctx.fillRect(pitchX, pitchTop, pitchW, PITCH_H);
+      const stripes = 12;
+      const stripeW = pitchW / stripes;
+      for (let index = 0; index < stripes; index += 2) {
+        ctx.fillStyle = "rgba(0,0,0,0.055)";
+        ctx.fillRect(pitchX + index * stripeW, pitchTop, stripeW, PITCH_H);
+      }
+      const leftWash = ctx.createLinearGradient(
+        pitchX,
+        0,
+        pitchX + pitchW / 2,
+        0
+      );
+      leftWash.addColorStop(0, hexToRgba(redColor, 0.32));
+      leftWash.addColorStop(1, hexToRgba(redColor, 0));
+      ctx.fillStyle = leftWash;
+      ctx.fillRect(pitchX, pitchTop, pitchW / 2, PITCH_H);
+      const rightWash = ctx.createLinearGradient(
+        pitchX + pitchW,
+        0,
+        pitchX + pitchW / 2,
+        0
+      );
+      rightWash.addColorStop(0, hexToRgba(greenColor, 0.32));
+      rightWash.addColorStop(1, hexToRgba(greenColor, 0));
+      ctx.fillStyle = rightWash;
+      ctx.fillRect(pitchX + pitchW / 2, pitchTop, pitchW / 2, PITCH_H);
+
+      ctx.strokeStyle = "rgba(255,255,255,0.55)";
+      ctx.lineWidth = 2.5;
+      ctx.fillStyle = "rgba(255,255,255,0.65)";
+      ctx.beginPath();
+      ctx.moveTo(centerX, pitchTop);
+      ctx.lineTo(centerX, pitchTop + PITCH_H);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, PITCH_H * 0.132, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      const boxW = pitchW * 0.155;
+      const boxH = PITCH_H * 0.594;
+      const boxY = pitchTop + PITCH_H * 0.203;
+      const sixW = pitchW * 0.052;
+      const sixH = PITCH_H * 0.27;
+      const sixY = pitchTop + PITCH_H * 0.365;
+      ctx.strokeRect(pitchX, boxY, boxW, boxH);
+      ctx.strokeRect(pitchX + pitchW - boxW, boxY, boxW, boxH);
+      ctx.strokeRect(pitchX, sixY, sixW, sixH);
+      ctx.strokeRect(pitchX + pitchW - sixW, sixY, sixW, sixH);
+      ctx.strokeStyle = "rgba(255,255,255,0.45)";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(pitchX, centerY - PITCH_H * 0.065, 10, PITCH_H * 0.13);
+      ctx.strokeRect(
+        pitchX + pitchW - 10,
+        centerY - PITCH_H * 0.065,
+        10,
+        PITCH_H * 0.13
+      );
+      ctx.strokeStyle = "rgba(255,255,255,0.55)";
+      const spotOffset = pitchW * 0.1;
+      const arcR = PITCH_H * 0.132;
+      ctx.beginPath();
+      ctx.arc(pitchX + spotOffset, centerY, arcR, -0.9, 0.9);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(pitchX + pitchW - spotOffset, centerY, arcR, Math.PI - 0.9, Math.PI + 0.9);
+      ctx.stroke();
+
+      const drawTag = function (text, color, textColor, isRight) {
+        ctx.font = canvasFont(800, 13);
+        const w = ctx.measureText(text).width + 26;
+        const h = 28;
+        const x = isRight ? pitchX + pitchW - 14 - w : pitchX + 14;
+        const tagY = pitchTop + 12;
+        fillRoundRect(ctx, x, tagY, w, h, 14, color, "rgba(255,255,255,0.35)", 1);
+        ctx.fillStyle = textColor;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(text, x + w / 2, tagY + h / 2 + 0.5);
+        ctx.textBaseline = "alphabetic";
+        ctx.textAlign = "left";
+      };
+      drawTag(names.red, redColor, redText, false);
+      drawTag(names.green, greenColor, greenText, true);
+      ctx.restore();
+
+      const drawPitchToken = function (team, cx, cy, player) {
+        const color = team === "red" ? redColor : greenColor;
+        const textColor = team === "red" ? redText : greenText;
+        const discY = cy - 11;
+        ctx.beginPath();
+        ctx.arc(cx, discY, 20, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.92)";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.fillStyle = textColor;
+        ctx.font = canvasFont(800, 15);
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(player.number), cx, discY + 1);
+        ctx.textBaseline = "alphabetic";
+        ctx.font = canvasFont(700, 11);
+        const nameText = fitCanvasText(ctx, player.name, 84);
+        const nameW = Math.min(92, ctx.measureText(nameText).width + 14);
+        const pillY = cy + 11;
+        fillRoundRect(
+          ctx,
+          cx - nameW / 2,
+          pillY,
+          nameW,
+          18,
+          9,
+          "rgba(7,32,22,0.82)",
+          null,
+          0
+        );
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(nameText, cx, pillY + 9.5);
+        ctx.textBaseline = "alphabetic";
+        ctx.textAlign = "left";
+      };
+
+      const drawEmptySlot = function (cx, cy, label) {
+        const discY = cy - 10;
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.arc(cx, discY, 18, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(5,35,22,0.25)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.65)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = "rgba(255,255,255,0.9)";
+        ctx.font = canvasFont(500, 16);
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("+", cx, discY + 1);
+        ctx.textBaseline = "alphabetic";
+        ctx.font = canvasFont(600, 10.5);
+        const text = fitCanvasText(ctx, label, 80);
+        const w = ctx.measureText(text).width + 12;
+        fillRoundRect(
+          ctx,
+          cx - w / 2,
+          cy + 11,
+          w,
+          16,
+          8,
+          "rgba(7,32,22,0.5)",
+          null,
+          0
+        );
+        ctx.fillStyle = "rgba(255,255,255,0.9)";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(text, cx, cy + 19.5);
+        ctx.textBaseline = "alphabetic";
+        ctx.textAlign = "left";
+      };
+
+      ["red", "green"].forEach(function (team) {
+        if (isFreeMode(team)) {
+          Object.keys(lineup[team]).forEach(function (slotKey) {
+            const player = players[String(lineup[team][slotKey])];
+            if (!player) {
+              return;
+            }
+            const coords =
+              freePositions[team][slotKey] || defaultFreeCoord(team, slotKey);
+            const cx = pitchX + (coords.x / 100) * pitchW;
+            const cy = pitchTop + (coords.y / 100) * PITCH_H;
+            drawPitchToken(team, cx, cy, player);
+          });
+          return;
+        }
+        teams[team].slots.forEach(function (slot) {
+          const cx = pitchX + (slot.x / 100) * pitchW;
+          const cy = pitchTop + (slot.y / 100) * PITCH_H;
+          const playerId = lineup[team][String(slot.index)];
+          const player =
+            playerId !== undefined ? players[String(playerId)] : null;
+          if (player) {
+            drawPitchToken(team, cx, cy, player);
+          } else {
+            drawEmptySlot(cx, cy, slot.label);
+          }
+        });
+      });
+
+      ctx.font = canvasFont(500, 13);
+      ctx.fillStyle = "#55665c";
+      ctx.textAlign = "left";
+      benchLines.forEach(function (line, index) {
+        ctx.fillText(line, PAD, benchY + 14 + index * benchLineHeight);
+      });
+
+      ctx.fillStyle = "#dbe5dd";
+      ctx.fillRect(PAD, footerY, CONTENT_W, 1);
+      ctx.font = canvasFont(600, 12);
+      ctx.fillStyle = "#7b8b81";
+      ctx.textAlign = "left";
+      ctx.fillText("柏林足球俱乐部——战术板 · 阵型图", PAD, footerY + 24);
+      ctx.font = canvasFont(500, 12);
+      ctx.textAlign = "right";
+      ctx.fillText(generatedText, WIDTH - PAD, footerY + 24);
+      ctx.textAlign = "left";
+
+      return canvas;
+    }
+
+    async function handleBoardScreenshot() {
+      if (boardScreenshotBusy) {
+        return;
+      }
+      boardScreenshotBusy = true;
+      if (boardShotBtn) {
+        boardShotBtn.disabled = true;
+      }
+      try {
+        const canvas = buildFormationCanvas();
+        const blob = await new Promise(function (resolve) {
+          canvas.toBlob(resolve, "image/png");
+        });
+        if (!blob) {
+          throw new Error("无法生成图片");
+        }
+        const matchTitleEl = document.querySelector(".board-heading h1");
+        const safeTitle =
+          ((matchTitleEl ? matchTitleEl.textContent : "") || "阵型图")
+            .trim()
+            .replace(/[\\/:*?"<>|]/g, "_")
+            .slice(0, 40) || "阵型图";
+        const now = new Date();
+        const pad2 = function (number) {
+          return String(number).padStart(2, "0");
+        };
+        const stamp =
+          now.getFullYear() +
+          pad2(now.getMonth() + 1) +
+          pad2(now.getDate()) +
+          "_" +
+          pad2(now.getHours()) +
+          pad2(now.getMinutes()) +
+          pad2(now.getSeconds());
+        const filename = "阵型图_" + safeTitle + "_" + stamp + ".png";
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = filename;
+        link.style.display = "none";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(function () {
+          URL.revokeObjectURL(url);
+        }, 2000);
+        window.showToast("阵型图片已生成并开始下载。", "success");
+      } catch (error) {
+        window.showToast("生成阵型图片失败，请重试。", "error");
+      } finally {
+        boardScreenshotBusy = false;
+        if (boardShotBtn) {
+          boardShotBtn.disabled = false;
+        }
       }
     }
 
@@ -2293,6 +2732,9 @@
       }
     }
 
+    if (boardShotBtn) {
+      boardShotBtn.addEventListener("click", handleBoardScreenshot);
+    }
     if (aiBtn) {
       aiBtn.addEventListener("click", handleAiPredict);
     }

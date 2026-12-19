@@ -86,8 +86,8 @@
         <span class="pitch-arc pitch-arc-right"></span>
       </div>
       <div class="pitch-team-tags">
-        <span class="pitch-team-tag pitch-team-tag-left" style="background: {{ match.red_color }}; color: {{ red_text_color }};">红队 · 左半场</span>
-        <span class="pitch-team-tag pitch-team-tag-right" style="background: {{ match.green_color }}; color: {{ green_text_color }};">绿队 · 右半场</span>
+        <span class="pitch-team-tag pitch-team-tag-left" style="background: {{ match.red_color }}; color: {{ red_text_color }};">红队</span>
+        <span class="pitch-team-tag pitch-team-tag-right" style="background: {{ match.green_color }}; color: {{ green_text_color }};">绿队</span>
       </div>
       <div class="free-zones" id="free-zones" aria-hidden="true">
         <div class="free-zone free-zone-left" data-free-team="red"></div>
@@ -98,12 +98,13 @@
   </div>
   <div class="board-bottom-bar">
     <div class="board-footnote">
-      <span><i class="legend-dot" style="background: {{ match.red_color }};"></i>红队：左半场，向右进攻</span>
-      <span><i class="legend-dot" style="background: {{ match.green_color }};"></i>绿队：右半场，向左进攻</span>
+      <span><i class="legend-dot" style="background: {{ match.red_color }};"></i>红队</span>
+      <span><i class="legend-dot" style="background: {{ match.green_color }};"></i>绿队</span>
       <span>屏幕较窄时可左右滑动球场</span>
     </div>
     <div class="ai-bar">
       <span class="ai-bar-hint">基于双方已排球员赛季数据</span>
+      <button type="button" class="btn btn-board-shot" id="board-screenshot-btn" title="把当前阵型生成一张图片并下载">截图</button>
       <button type="button" class="btn btn-ai" id="ai-predict-btn">
         <span class="ai-badge" aria-hidden="true">AI</span>AI预测
       </button>
