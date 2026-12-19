@@ -16,6 +16,8 @@ urlpatterns = [
     path("matches/new/", views.match_setup, name="match_create"),
     path("matches/<int:pk>/setup/", views.match_setup, name="match_setup"),
     path("matches/<int:pk>/lineup/", views.match_lineup, name="match_lineup"),
+    path("matches/<int:pk>/predict/", views.match_predict, name="match_predict"),
     path("matches/<int:pk>/delete/", views.match_delete, name="match_delete"),
     path("matches/<int:pk>/", views.match_board, name="match_board"),
+    path("settings/", views.settings_page, name="settings"),
 ]

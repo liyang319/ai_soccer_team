@@ -227,3 +227,40 @@ class MatchSetupForm(forms.Form):
             self.add_error("green_color", "两队队服颜色不能相同，请更换其中一队的颜色。")
 
         return cleaned
+
+
+class DeepSeekSettingsForm(forms.Form):
+    api_key = forms.CharField(
+        label="DeepSeek API Key",
+        required=False,
+        max_length=255,
+        widget=forms.PasswordInput(
+            render_value=False,
+            attrs={
+                "class": "text-input",
+                "placeholder": "sk-...",
+                "autocomplete": "off",
+                "autocapitalize": "off",
+                "spellcheck": "false",
+            },
+        ),
+        help_text="输入新的 Key 并保存；留空则保持当前 Key 不变。",
+    )
+    clear_key = forms.BooleanField(label="清除已保存的 API Key", required=False)
+
+    def clean_api_key(self):
+        value = (self.cleaned_data.get("api_key") or "").strip()
+        if not value:
+            return ""
+        if any(character.isspace() for character in value):
+            raise forms.ValidationError("API Key 不能包含空格、换行等空白字符。")
+        return value
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("clear_key") and cleaned.get("api_key"):
+            self.add_error(
+                "clear_key",
+                "如需清除已保存的 Key，请不要同时填写新的 API Key。",
+            )
+        return cleaned

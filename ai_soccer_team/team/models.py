@@ -90,3 +90,30 @@ class Match(models.Model):
 
     def get_absolute_url(self):
         return reverse("team:match_board", args=[self.pk])
+
+
+class AppSetting(models.Model):
+    deepseek_api_key = models.CharField(
+        "DeepSeek API Key", max_length=255, blank=True, default=""
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "应用设置"
+        verbose_name_plural = "应用设置"
+
+    def __str__(self):
+        return "应用设置"
+
+    @classmethod
+    def load(cls):
+        setting, _ = cls.objects.get_or_create(pk=1)
+        return setting
+
+    def masked_api_key(self):
+        key = self.deepseek_api_key.strip()
+        if not key:
+            return ""
+        if len(key) < 12:
+            return "••••••••"
+        return f"{key[:3]}••••••{key[-4:]}"

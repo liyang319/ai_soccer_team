@@ -10,6 +10,9 @@
     const saveStatusEl = document.getElementById("save-status");
     const retryBtn = document.getElementById("retry-save");
     const resetBtn = document.getElementById("reset-lineup");
+    const aiBtn = document.getElementById("ai-predict-btn");
+    const aiModal = document.getElementById("ai-modal");
+    const aiModalBody = document.getElementById("ai-modal-body");
     const csrfHolder = document.getElementById("csrf-holder");
 
     if (!dataEl || !poolZone || !poolList || !pitchSlots) {
@@ -433,11 +436,11 @@
     async function runSave() {
       saveTimer = null;
       if (inFlight) {
-        return;
+        return false;
       }
       if (!isDirty()) {
         setSaveStatus("saved", "已保存");
-        return;
+        return true;
       }
 
       inFlight = true;
@@ -473,10 +476,10 @@
         inFlight = false;
 
         if (isDirty()) {
-          runSave();
-        } else {
-          setSaveStatus("saved", "已保存");
+          return await runSave();
         }
+        setSaveStatus("saved", "已保存");
+        return true;
       } catch (error) {
         inFlight = false;
         const message = error && error.message ? error.message : "保存失败。";
@@ -490,7 +493,36 @@
           saveStatusEl.title = message;
         }
         window.showToast(message + " 已恢复到上次保存的阵容与阵型。", "error");
+        return false;
       }
+    }
+
+    async function flushSave() {
+      if (saveTimer) {
+        window.clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+      let attempts = 0;
+      while (inFlight || isDirty()) {
+        if (inFlight) {
+          await new Promise(function (resolve) {
+            window.setTimeout(resolve, 40);
+          });
+        } else {
+          const saved = await runSave();
+          if (!saved) {
+            throw new Error("当前阵容保存失败，请先重试保存，再使用 AI 预测。");
+          }
+        }
+        attempts += 1;
+        if (attempts > 60) {
+          throw new Error("保存超时，请稍后重试。");
+        }
+      }
+      if (saveStatusEl && saveStatusEl.dataset.state === "error") {
+        throw new Error("当前阵容保存失败，请先重试保存，再使用 AI 预测。");
+      }
+      return true;
     }
 
     if (retryBtn) {
@@ -663,6 +695,37 @@
     });
 
     document.addEventListener("keydown", function (event) {
+      if (aiModal && !aiModal.hidden) {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          closeAiModal();
+          return;
+        }
+        if (event.key === "Tab") {
+          const focusable = getFocusableElements(aiModal);
+          if (!focusable.length) {
+            event.preventDefault();
+            return;
+          }
+          const first = focusable[0];
+          const last = focusable[focusable.length - 1];
+          if (!aiModal.contains(document.activeElement)) {
+            event.preventDefault();
+            first.focus();
+            return;
+          }
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+            return;
+          }
+          if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+          }
+          return;
+        }
+      }
       if (event.key === "Escape" && selected) {
         setSelected(null);
       }
@@ -841,6 +904,426 @@
         render();
         queueSave(0);
         window.showToast("已清空全部排阵，球员已回到备选区，当前阵型保持不变。", "success");
+      });
+    }
+
+    // ---------- AI 预测 ----------
+
+    let aiRequestInFlight = false;
+    let aiLastFocused = null;
+
+    function makeEl(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) {
+        node.className = className;
+      }
+      if (text !== undefined && text !== null) {
+        node.textContent = String(text);
+      }
+      return node;
+    }
+
+    function getFocusableElements(container) {
+      return Array.from(
+        container.querySelectorAll(
+          'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter(function (element) {
+        return element.getClientRects().length > 0;
+      });
+    }
+
+    function openAiModal() {
+      if (!aiModal) {
+        return;
+      }
+      if (aiModal.hidden) {
+        aiLastFocused =
+          document.activeElement && document.activeElement !== document.body
+            ? document.activeElement
+            : aiBtn;
+        aiModal.hidden = false;
+        document.body.classList.add("ai-modal-open");
+      }
+      window.requestAnimationFrame(function () {
+        const closeButton = aiModal.querySelector(".ai-modal-close");
+        if (closeButton) {
+          closeButton.focus();
+        }
+      });
+    }
+
+    function closeAiModal() {
+      if (!aiModal || aiModal.hidden) {
+        return;
+      }
+      aiModal.hidden = true;
+      document.body.classList.remove("ai-modal-open");
+      if (aiLastFocused && typeof aiLastFocused.focus === "function") {
+        aiLastFocused.focus();
+      }
+      aiLastFocused = null;
+    }
+
+    function buildAiTeam(team, name, right) {
+      const wrap = makeEl("div", "ai-team" + (right ? " ai-team-right" : ""));
+      const dot = makeEl("span", "ai-team-dot");
+      dot.style.background = teams[team].color;
+      const info = makeEl("div");
+      info.appendChild(makeEl("span", "ai-team-name", name));
+      info.appendChild(
+        makeEl(
+          "span",
+          "ai-team-sub",
+          teams[team].formation + " · " + teams[team].count + " 人制"
+        )
+      );
+      wrap.appendChild(dot);
+      wrap.appendChild(info);
+      return wrap;
+    }
+
+    function buildAiBlock(titleText, contentNode) {
+      const block = makeEl("div", "ai-block");
+      block.appendChild(makeEl("h3", "ai-section-title", titleText));
+      block.appendChild(contentNode);
+      return block;
+    }
+
+    function buildAiListCard(titleText, items, accentColor) {
+      const card = makeEl("div", "ai-list-card");
+      if (accentColor) {
+        card.style.setProperty("--card-accent", accentColor);
+      }
+      if (titleText) {
+        card.appendChild(makeEl("h3", "", titleText));
+      }
+      const safeItems = Array.isArray(items) ? items : [];
+      if (!safeItems.length) {
+        card.appendChild(makeEl("p", "ai-muted", "暂无"));
+        return card;
+      }
+      const list = makeEl("ul", "ai-list");
+      safeItems.forEach(function (item) {
+        list.appendChild(makeEl("li", "", item));
+      });
+      card.appendChild(list);
+      return card;
+    }
+
+    function buildAiProbabilityBlock(probabilities, names) {
+      const wrap = makeEl("div", "ai-probabilities");
+      wrap.appendChild(makeEl("h3", "ai-section-title", "胜平负概率"));
+      const rows = [
+        [names.red + "胜", probabilities.red_win, teams.red.color],
+        ["平局", probabilities.draw, "#94a3b8"],
+        [names.green + "胜", probabilities.green_win, teams.green.color],
+      ];
+      rows.forEach(function (row) {
+        const item = makeEl("div", "ai-prob-row");
+        item.appendChild(makeEl("span", "ai-prob-label", row[0]));
+        const track = makeEl("div", "ai-prob-track");
+        const fill = makeEl("span", "ai-prob-fill");
+        const value = Math.max(0, Math.min(100, Number(row[1]) || 0));
+        fill.style.width = value + "%";
+        fill.style.background = row[2];
+        track.appendChild(fill);
+        item.appendChild(track);
+        item.appendChild(makeEl("span", "ai-prob-value", value + "%"));
+        wrap.appendChild(item);
+      });
+      return wrap;
+    }
+
+    function buildAiFooter(disclaimer) {
+      const footer = makeEl("div", "ai-footer");
+      footer.appendChild(makeEl("p", "ai-disclaimer", disclaimer));
+      const actions = makeEl("div", "ai-footer-actions");
+      const retry = makeEl("button", "btn btn-ghost btn-sm", "重新预测");
+      retry.type = "button";
+      retry.dataset.aiRetry = "1";
+      const close = makeEl("button", "btn btn-primary btn-sm", "关闭");
+      close.type = "button";
+      close.dataset.aiClose = "1";
+      actions.appendChild(retry);
+      actions.appendChild(close);
+      footer.appendChild(actions);
+      return footer;
+    }
+
+    function buildAiActions(options) {
+      const actions = makeEl("div", "ai-modal-actions");
+      if (options.settingsUrl) {
+        const link = makeEl("a", "btn btn-primary btn-sm", "前往设置");
+        link.href = options.settingsUrl;
+        actions.appendChild(link);
+      }
+      if (options.retry) {
+        const retry = makeEl("button", "btn btn-ghost btn-sm", "重新预测");
+        retry.type = "button";
+        retry.dataset.aiRetry = "1";
+        actions.appendChild(retry);
+      }
+      const close = makeEl("button", "btn btn-ghost btn-sm", "关闭");
+      close.type = "button";
+      close.dataset.aiClose = "1";
+      actions.appendChild(close);
+      return actions;
+    }
+
+    function renderAiLoading() {
+      if (!aiModalBody) {
+        return;
+      }
+      aiModalBody.replaceChildren();
+      const loading = makeEl("div", "ai-loading");
+      loading.appendChild(makeEl("span", "ai-spinner"));
+      const copy = makeEl("div");
+      copy.appendChild(makeEl("strong", "", "DeepSeek 正在分析双方阵容…"));
+      copy.appendChild(
+        makeEl(
+          "p",
+          "",
+          "正在结合双方阵型与球员赛季数据生成预测，通常需要数秒到二十秒。"
+        )
+      );
+      loading.appendChild(copy);
+      aiModalBody.appendChild(loading);
+    }
+
+    function renderAiError(message, options) {
+      if (!aiModalBody) {
+        return;
+      }
+      const settings = options || {};
+      aiModalBody.replaceChildren();
+      const box = makeEl("div", "ai-error");
+      box.appendChild(makeEl("span", "ai-error-icon", "!"));
+      const copy = makeEl("div", "ai-error-content");
+      copy.appendChild(makeEl("strong", "", "预测失败"));
+      copy.appendChild(
+        makeEl("p", "", message || "AI 预测暂时不可用，请稍后重试。")
+      );
+      box.appendChild(copy);
+      aiModalBody.appendChild(box);
+      aiModalBody.appendChild(
+        buildAiActions({
+          retry: !settings.hideRetry,
+          settingsUrl: settings.settingsUrl || null,
+        })
+      );
+    }
+
+    function renderAiPrediction(prediction) {
+      if (!aiModalBody) {
+        return;
+      }
+      aiModalBody.replaceChildren();
+
+      if (!prediction || prediction.structured === false) {
+        const rawText =
+          prediction && prediction.raw_text
+            ? prediction.raw_text
+            : "DeepSeek 未返回可展示的预测内容。";
+        aiModalBody.appendChild(makeEl("div", "ai-raw", rawText));
+        aiModalBody.appendChild(
+          buildAiFooter("DeepSeek 返回了非结构化内容，已按原文展示。")
+        );
+        return;
+      }
+
+      const names = {
+        red: teams.red.name || "红队",
+        green: teams.green.name || "绿队",
+      };
+      const result = makeEl("div", "ai-result");
+
+      if (prediction.predicted_score || prediction.winner) {
+        const scoreboard = makeEl("div", "ai-scoreboard");
+        scoreboard.appendChild(buildAiTeam("red", names.red, false));
+
+        const score = makeEl("div", "ai-score");
+        if (prediction.predicted_score) {
+          const values = makeEl("div", "ai-score-values");
+          values.appendChild(makeEl("span", "", prediction.predicted_score.red));
+          values.appendChild(makeEl("span", "ai-score-sep", ":"));
+          values.appendChild(makeEl("span", "", prediction.predicted_score.green));
+          score.appendChild(values);
+        }
+        const winnerLabels = {
+          red: names.red + "胜",
+          green: names.green + "胜",
+          draw: "平局",
+        };
+        let badgeText =
+          prediction.winner && winnerLabels[prediction.winner]
+            ? winnerLabels[prediction.winner]
+            : "AI 预测";
+        if (prediction.confidence) {
+          badgeText += " · 置信度 " + prediction.confidence;
+        }
+        score.appendChild(makeEl("span", "ai-winner", badgeText));
+        scoreboard.appendChild(score);
+
+        scoreboard.appendChild(buildAiTeam("green", names.green, true));
+        result.appendChild(scoreboard);
+      }
+
+      if (prediction.probabilities) {
+        result.appendChild(
+          buildAiProbabilityBlock(prediction.probabilities, names)
+        );
+      }
+
+      if (prediction.summary) {
+        result.appendChild(
+          buildAiBlock("总体判断", makeEl("p", "ai-summary", prediction.summary))
+        );
+      }
+
+      const redAdvantages = Array.isArray(prediction.red_advantages)
+        ? prediction.red_advantages
+        : [];
+      const greenAdvantages = Array.isArray(prediction.green_advantages)
+        ? prediction.green_advantages
+        : [];
+      if (redAdvantages.length || greenAdvantages.length) {
+        const columns = makeEl("div", "ai-columns");
+        columns.appendChild(
+          buildAiListCard(names.red + "优势", redAdvantages, teams.red.color)
+        );
+        columns.appendChild(
+          buildAiListCard(
+            names.green + "优势",
+            greenAdvantages,
+            teams.green.color
+          )
+        );
+        result.appendChild(buildAiBlock("双方优势", columns));
+      }
+
+      const keyPlayers = Array.isArray(prediction.key_players)
+        ? prediction.key_players
+        : [];
+      if (keyPlayers.length) {
+        result.appendChild(
+          buildAiBlock(
+            "关键球员",
+            buildAiListCard(null, keyPlayers, "#6d3fd1")
+          )
+        );
+      }
+
+      const tacticalNotes = Array.isArray(prediction.tactical_notes)
+        ? prediction.tactical_notes
+        : [];
+      if (tacticalNotes.length) {
+        result.appendChild(
+          buildAiBlock(
+            "战术提示",
+            buildAiListCard(null, tacticalNotes, "#0f766e")
+          )
+        );
+      }
+
+      result.appendChild(
+        buildAiFooter(
+          prediction.disclaimer ||
+            "预测由 AI 根据双方赛季数据生成，仅供娱乐参考。"
+        )
+      );
+      aiModalBody.appendChild(result);
+    }
+
+    async function handleAiPredict() {
+      if (!aiBtn || !aiModal || !aiModalBody || aiRequestInFlight) {
+        return;
+      }
+      aiRequestInFlight = true;
+      aiBtn.disabled = true;
+      aiBtn.classList.add("is-loading");
+
+      try {
+        const redFilled = Object.keys(lineup.red).length;
+        const greenFilled = Object.keys(lineup.green).length;
+        const redMissing = Math.max(teams.red.count - redFilled, 0);
+        const greenMissing = Math.max(teams.green.count - greenFilled, 0);
+
+        if (redMissing > 0 || greenMissing > 0) {
+          const parts = [];
+          if (redMissing > 0) {
+            parts.push("红队还差 " + redMissing + " 人");
+          }
+          if (greenMissing > 0) {
+            parts.push("绿队还差 " + greenMissing + " 人");
+          }
+          openAiModal();
+          renderAiError(
+            "双方阵容必须全部排满才能预测：" +
+              parts.join("、") +
+              "。请先将球员拖入空位，再点击 AI 预测。",
+            { hideRetry: true }
+          );
+          return;
+        }
+
+        openAiModal();
+        renderAiLoading();
+        await flushSave();
+
+        const response = await fetch(data.predictUrl, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            "Accept": "application/json",
+            "X-Requested-With": "XMLHttpRequest",
+            "X-CSRFToken": csrfToken,
+          },
+        });
+        let result = null;
+        try {
+          result = await response.json();
+        } catch (error) {
+          result = null;
+        }
+        if (!response.ok || !result || !result.ok) {
+          const message =
+            result && result.error
+              ? result.error
+              : "AI 预测暂时不可用（HTTP " +
+                response.status +
+                "），请稍后重试。";
+          renderAiError(message, {
+            settingsUrl:
+              result && result.settings_url ? result.settings_url : null,
+          });
+          return;
+        }
+        renderAiPrediction(result.prediction);
+      } catch (error) {
+        renderAiError(
+          error && error.message ? error.message : "AI 预测失败，请稍后重试。",
+          {}
+        );
+      } finally {
+        aiRequestInFlight = false;
+        aiBtn.disabled = false;
+        aiBtn.classList.remove("is-loading");
+      }
+    }
+
+    if (aiBtn) {
+      aiBtn.addEventListener("click", handleAiPredict);
+    }
+    if (aiModal) {
+      aiModal.addEventListener("click", function (event) {
+        if (event.target.closest("[data-ai-close]")) {
+          closeAiModal();
+          return;
+        }
+        if (event.target.closest("[data-ai-retry]")) {
+          handleAiPredict();
+        }
       });
     }
 

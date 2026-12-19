@@ -7,7 +7,8 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_POST, require_http_methods
 
 from .colors import (
     COLOR_PRESETS,
@@ -15,6 +16,7 @@ from .colors import (
     DEFAULT_RED,
     contrast_text,
 )
+from .deepseek import DeepSeekError, build_match_payload, generate_prediction
 from .formations import (
     DEFAULT_COUNTS,
     DEFAULT_FORMATIONS,
@@ -26,8 +28,8 @@ from .formations import (
     is_valid_formation,
 )
 from .excel_import import RosterImportError, import_roster, parse_roster_excel
-from .forms import MatchSetupForm, PlayerForm
-from .models import Match, Player
+from .forms import DeepSeekSettingsForm, MatchSetupForm, PlayerForm
+from .models import AppSetting, Match, Player
 from .services import (
     empty_lineup,
     match_counts,
@@ -230,6 +232,39 @@ def _build_match_card(match):
     }
 
 
+@never_cache
+@require_http_methods(["GET", "POST"])
+def settings_page(request):
+    app_setting = AppSetting.load()
+    if request.method == "POST":
+        form = DeepSeekSettingsForm(request.POST)
+        if form.is_valid():
+            new_key = form.cleaned_data["api_key"]
+            clear_key = form.cleaned_data["clear_key"]
+            if clear_key:
+                app_setting.deepseek_api_key = ""
+                app_setting.save(update_fields=["deepseek_api_key", "updated_at"])
+                messages.success(request, "已清除 DeepSeek API Key。")
+            elif new_key:
+                app_setting.deepseek_api_key = new_key
+                app_setting.save(update_fields=["deepseek_api_key", "updated_at"])
+                messages.success(request, "DeepSeek API Key 已保存。")
+            elif app_setting.deepseek_api_key:
+                messages.info(request, "未填写新的 API Key，已保留当前配置。")
+            else:
+                messages.info(request, "未填写 API Key，当前仍未配置。")
+            return redirect("team:settings")
+    else:
+        form = DeepSeekSettingsForm()
+
+    context = {
+        "form": form,
+        "has_api_key": bool(app_setting.deepseek_api_key.strip()),
+        "masked_api_key": app_setting.masked_api_key(),
+    }
+    return render(request, "team/settings.html", context)
+
+
 def match_list(request):
     matches = Match.objects.prefetch_related("participants").all()
     cards = [_build_match_card(match) for match in matches]
@@ -411,6 +446,7 @@ def match_board(request, pk):
 
     board_payload = {
         "saveUrl": reverse("team:match_lineup", args=[match.pk]),
+        "predictUrl": reverse("team:match_predict", args=[match.pk]),
         "teams": teams_payload,
         "players": {
             str(player.pk): {
@@ -490,6 +526,75 @@ def match_lineup(request, pk):
     )
     return JsonResponse(
         {"ok": True, "lineup": cleaned, "formations": effective_formations}
+    )
+
+
+@require_POST
+def match_predict(request, pk):
+    match = get_object_or_404(Match.objects.prefetch_related("participants"), pk=pk)
+    setup_valid = all(
+        is_valid_formation(
+            getattr(match, f"{team}_count"), getattr(match, f"{team}_formation")
+        )
+        for team in TEAM_KEYS
+    )
+    if not setup_valid:
+        return JsonResponse(
+            {"ok": False, "error": "当前阵型配置不可用，请重新设置后再预测。"},
+            status=400,
+        )
+
+    participants = list(match.participants.all())
+    participant_ids = {player.pk for player in participants}
+    lineup = sanitize_match_lineup(match, participant_ids=participant_ids)
+
+    missing_parts = []
+    red_missing = match.red_count - len(lineup["red"])
+    green_missing = match.green_count - len(lineup["green"])
+    if red_missing > 0:
+        missing_parts.append(f"红队还差 {red_missing} 人")
+    if green_missing > 0:
+        missing_parts.append(f"绿队还差 {green_missing} 人")
+    if missing_parts:
+        return JsonResponse(
+            {
+                "ok": False,
+                "error": "双方阵容必须全部排满才能预测："
+                + "、".join(missing_parts)
+                + "。",
+            },
+            status=400,
+        )
+
+    api_key = AppSetting.load().deepseek_api_key.strip()
+    if not api_key:
+        return JsonResponse(
+            {
+                "ok": False,
+                "error": "尚未配置 DeepSeek API Key，请先前往「设置」页面填写并保存。",
+                "settings_url": reverse("team:settings"),
+            },
+            status=400,
+        )
+
+    participants_by_id = {player.pk: player for player in participants}
+    match_payload = build_match_payload(match, lineup, participants_by_id)
+    try:
+        prediction = generate_prediction(api_key, match_payload)
+    except DeepSeekError as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=502)
+
+    return JsonResponse(
+        {
+            "ok": True,
+            "prediction": prediction,
+            "meta": {
+                "red_filled": len(lineup["red"]),
+                "green_filled": len(lineup["green"]),
+                "red_count": match.red_count,
+                "green_count": match.green_count,
+            },
+        }
     )
 
 

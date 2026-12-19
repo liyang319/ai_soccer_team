@@ -128,6 +128,16 @@ class PageTests(TestCase):
             {"0": self.players[0].pk, "8": self.players[1].pk},
         )
         self.assertEqual(payload["initialLineup"]["green"], {"0": self.players[2].pk})
+        self.assertEqual(
+            payload["predictUrl"],
+            reverse("team:match_predict", args=[match.pk]),
+        )
+        self.assertContains(response, 'id="ai-predict-btn"')
+        self.assertContains(response, 'id="ai-modal"')
+        self.assertContains(response, "pitch-team-tag-left")
+        self.assertContains(response, "pitch-team-tag-right")
+        self.assertContains(response, "红队 · 左半场")
+        self.assertContains(response, "绿队 · 右半场")
 
         formation_slots = payload["teams"]["red"]["formationSlots"]
         self.assertEqual(set(formation_slots), set(formations_for_count(9)))

@@ -32,6 +32,13 @@ ALLOWED_HOSTS = [
     if host.strip()
 ] or ['*']
 
+# DeepSeek（AI 预测）；可通过环境变量指向本地模拟接口或更换模型
+DEEPSEEK_API_URL = os.environ.get(
+    'DEEPSEEK_API_URL', 'https://api.deepseek.com/chat/completions'
+)
+DEEPSEEK_MODEL = os.environ.get('DEEPSEEK_MODEL', 'deepseek-chat')
+DEEPSEEK_TIMEOUT = float(os.environ.get('DEEPSEEK_TIMEOUT', '60'))
+
 # LAN HTTP is not a trustworthy origin; browsers ignore COOP there and log a console error.
 SECURE_CROSS_ORIGIN_OPENER_POLICY = None
 

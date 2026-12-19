@@ -29,6 +29,7 @@
       <nav class="main-nav" aria-label="主导航">
         <a class="nav-link{% if url_name == 'match_list' or url_name == 'match_create' or url_name == 'match_setup' or url_name == 'match_board' %} is-active{% endif %}" href="{% url 'team:match_list' %}">比赛与排阵</a>
         <a class="nav-link{% if url_name == 'player_list' or url_name == 'player_create' or url_name == 'player_edit' %} is-active{% endif %}" href="{% url 'team:player_list' %}">球员库</a>
+        <a class="nav-link{% if url_name == 'settings' %} is-active{% endif %}" href="{% url 'team:settings' %}">设置</a>
       </nav>
       {% endwith %}
     </div>

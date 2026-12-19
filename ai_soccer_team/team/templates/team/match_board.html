@@ -70,6 +70,8 @@
 <section class="pitch-panel" aria-label="球场排阵区">
   <div class="pitch-scroll">
     <div class="pitch" id="pitch">
+      <div class="pitch-team-wash pitch-team-wash-left" style="--team-color: {{ match.red_color }};" aria-hidden="true"></div>
+      <div class="pitch-team-wash pitch-team-wash-right" style="--team-color: {{ match.green_color }};" aria-hidden="true"></div>
       <div class="pitch-markings" aria-hidden="true">
         <span class="pitch-halfway"></span>
         <span class="pitch-center-circle"></span>
@@ -83,19 +85,45 @@
         <span class="pitch-arc pitch-arc-left"></span>
         <span class="pitch-arc pitch-arc-right"></span>
       </div>
+      <div class="pitch-team-tags">
+        <span class="pitch-team-tag pitch-team-tag-left" style="background: {{ match.red_color }}; color: {{ red_text_color }};">红队 · 左半场</span>
+        <span class="pitch-team-tag pitch-team-tag-right" style="background: {{ match.green_color }}; color: {{ green_text_color }};">绿队 · 右半场</span>
+      </div>
       <div class="pitch-slots" id="pitch-slots"></div>
     </div>
   </div>
-  <div class="board-footnote">
-    <span><i class="legend-dot" style="background: {{ match.red_color }};"></i>红队：左侧半场，向右进攻</span>
-    <span><i class="legend-dot" style="background: {{ match.green_color }};"></i>绿队：右侧半场，向左进攻</span>
-    <span>屏幕较窄时可左右滑动球场</span>
+  <div class="board-bottom-bar">
+    <div class="board-footnote">
+      <span><i class="legend-dot" style="background: {{ match.red_color }};"></i>红队：左半场，向右进攻</span>
+      <span><i class="legend-dot" style="background: {{ match.green_color }};"></i>绿队：右半场，向左进攻</span>
+      <span>屏幕较窄时可左右滑动球场</span>
+    </div>
+    <div class="ai-bar">
+      <span class="ai-bar-hint">基于双方已排球员赛季数据</span>
+      <button type="button" class="btn btn-ai" id="ai-predict-btn">
+        <span class="ai-badge" aria-hidden="true">AI</span>AI预测
+      </button>
+    </div>
   </div>
 </section>
 
 <noscript>
   <div class="notice notice-error">排阵看板需要启用 JavaScript 才能拖拽球员并自动保存阵容。</div>
 </noscript>
+
+<div class="ai-modal" id="ai-modal" hidden>
+  <div class="ai-modal-backdrop" data-ai-close></div>
+  <div class="ai-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="ai-modal-title">
+    <header class="ai-modal-head">
+      <div>
+        <p class="eyebrow">DeepSeek 预测</p>
+        <h2 id="ai-modal-title">AI 比赛预测</h2>
+      </div>
+      <button type="button" class="ai-modal-close" data-ai-close aria-label="关闭预测">&times;</button>
+    </header>
+    <div class="ai-modal-body" id="ai-modal-body"></div>
+  </div>
+</div>
 
 <form id="csrf-holder" hidden>{% csrf_token %}</form>
 {% endblock %}
