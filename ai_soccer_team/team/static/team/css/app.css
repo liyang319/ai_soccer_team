@@ -3663,3 +3663,86 @@ body.ai-modal-open .page.board-page {
 .slot-free .token-disc {
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), 0 8px 16px -8px rgba(0, 0, 0, 0.65);
 }
+
+/* ---------- AI 预测：受让球主视觉 ---------- */
+
+.ai-handicap-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: linear-gradient(135deg, #f7faf8, #eef4f0);
+}
+
+.ai-handicap-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 230px;
+  max-width: 360px;
+  text-align: center;
+}
+
+.ai-handicap-kicker {
+  color: var(--brand);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.ai-handicap-headline {
+  color: var(--ink);
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.ai-handicap-desc {
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.ai-handicap-lines {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.ai-handicap-line {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 620px) {
+  .ai-handicap-board {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .ai-handicap-center {
+    order: -1;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .ai-handicap-headline {
+    font-size: 24px;
+    white-space: normal;
+  }
+}

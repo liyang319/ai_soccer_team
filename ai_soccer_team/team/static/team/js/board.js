@@ -1275,6 +1275,8 @@
 
     let aiRequestInFlight = false;
     let aiLastFocused = null;
+    let lastPrediction = null;
+    let aiScreenshotBusy = false;
 
     function makeEl(tag, className, text) {
       const node = document.createElement(tag);
@@ -1406,11 +1408,16 @@
       const retry = makeEl("button", "btn btn-ghost btn-sm", "重新预测");
       retry.type = "button";
       retry.dataset.aiRetry = "1";
-      const close = makeEl("button", "btn btn-primary btn-sm", "关闭");
+      const close = makeEl("button", "btn btn-ghost btn-sm", "关闭");
       close.type = "button";
       close.dataset.aiClose = "1";
+      const screenshot = makeEl("button", "btn btn-primary btn-sm", "截图");
+      screenshot.type = "button";
+      screenshot.dataset.aiScreenshot = "1";
+      screenshot.title = "把预测结果生成一张图片并下载";
       actions.appendChild(retry);
       actions.appendChild(close);
+      actions.appendChild(screenshot);
       footer.appendChild(actions);
       return footer;
     }
@@ -1439,6 +1446,7 @@
       if (!aiModalBody) {
         return;
       }
+      lastPrediction = null;
       aiModalBody.replaceChildren();
       const loading = makeEl("div", "ai-loading");
       loading.appendChild(makeEl("span", "ai-spinner"));
@@ -1459,6 +1467,7 @@
       if (!aiModalBody) {
         return;
       }
+      lastPrediction = null;
       const settings = options || {};
       aiModalBody.replaceChildren();
       const box = makeEl("div", "ai-error");
@@ -1482,6 +1491,7 @@
       if (!aiModalBody) {
         return;
       }
+      lastPrediction = prediction || null;
       aiModalBody.replaceChildren();
 
       if (!prediction || prediction.structured === false) {
@@ -1501,36 +1511,75 @@
         green: teams.green.name || "绿队",
       };
       const result = makeEl("div", "ai-result");
+      const winnerLabels = {
+        red: names.red + "胜",
+        green: names.green + "胜",
+        draw: "平局",
+      };
+      const winnerText =
+        prediction.winner && winnerLabels[prediction.winner]
+          ? winnerLabels[prediction.winner]
+          : "";
 
-      if (prediction.predicted_score || prediction.winner) {
-        const scoreboard = makeEl("div", "ai-scoreboard");
-        scoreboard.appendChild(buildAiTeam("red", names.red, false));
+      if (prediction.handicap || prediction.winner) {
+        const hero = makeEl("div", "ai-handicap-board");
+        hero.appendChild(buildAiTeam("red", names.red, false));
 
-        const score = makeEl("div", "ai-score");
-        if (prediction.predicted_score) {
-          const values = makeEl("div", "ai-score-values");
-          values.appendChild(makeEl("span", "", prediction.predicted_score.red));
-          values.appendChild(makeEl("span", "ai-score-sep", ":"));
-          values.appendChild(makeEl("span", "", prediction.predicted_score.green));
-          score.appendChild(values);
+        const center = makeEl("div", "ai-handicap-center");
+        if (prediction.handicap) {
+          center.appendChild(makeEl("span", "ai-handicap-kicker", "预测受让球"));
+          center.appendChild(
+            makeEl(
+              "strong",
+              "ai-handicap-headline",
+              prediction.handicap.headline || "—"
+            )
+          );
+          if (prediction.handicap.description) {
+            center.appendChild(
+              makeEl("span", "ai-handicap-desc", prediction.handicap.description)
+            );
+          }
+          const lines = makeEl("div", "ai-handicap-lines");
+          const redLineValue = Number(prediction.handicap.red_handicap) || 0;
+          const greenLineValue = Number(prediction.handicap.green_handicap) || 0;
+          lines.appendChild(
+            makeEl(
+              "span",
+              "ai-handicap-line",
+              names.red + " " + (redLineValue > 0 ? "+" : "") + redLineValue
+            )
+          );
+          lines.appendChild(
+            makeEl(
+              "span",
+              "ai-handicap-line",
+              names.green + " " + (greenLineValue > 0 ? "+" : "") + greenLineValue
+            )
+          );
+          center.appendChild(lines);
+        } else {
+          center.appendChild(makeEl("span", "ai-handicap-kicker", "AI 预测"));
+          center.appendChild(
+            makeEl("strong", "ai-handicap-headline", winnerText || "预测完成")
+          );
         }
-        const winnerLabels = {
-          red: names.red + "胜",
-          green: names.green + "胜",
-          draw: "平局",
-        };
-        let badgeText =
-          prediction.winner && winnerLabels[prediction.winner]
-            ? winnerLabels[prediction.winner]
-            : "AI 预测";
-        if (prediction.confidence) {
-          badgeText += " · 置信度 " + prediction.confidence;
-        }
-        score.appendChild(makeEl("span", "ai-winner", badgeText));
-        scoreboard.appendChild(score);
 
-        scoreboard.appendChild(buildAiTeam("green", names.green, true));
-        result.appendChild(scoreboard);
+        if (winnerText) {
+          let badgeText = winnerText;
+          if (prediction.confidence) {
+            badgeText += " · 置信度 " + prediction.confidence;
+          }
+          center.appendChild(makeEl("span", "ai-winner", badgeText));
+        } else if (prediction.confidence) {
+          center.appendChild(
+            makeEl("span", "ai-winner", "置信度 " + prediction.confidence)
+          );
+        }
+
+        hero.appendChild(center);
+        hero.appendChild(buildAiTeam("green", names.green, true));
+        result.appendChild(hero);
       }
 
       if (prediction.probabilities) {
@@ -1597,6 +1646,574 @@
         )
       );
       aiModalBody.appendChild(result);
+    }
+
+    function canvasFont(weight, size) {
+      return (
+        weight +
+        " " +
+        size +
+        'px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif'
+      );
+    }
+
+    function safeCanvasColor(value, fallback) {
+      return /^#[0-9a-fA-F]{6}$/.test(String(value || "")) ? value : fallback;
+    }
+
+    function roundRectPath(ctx, x, y, width, height, radius) {
+      const r = Math.min(radius, width / 2, height / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + width - r, y);
+      ctx.quadraticCurveTo(x + width, y, x + width, y + r);
+      ctx.lineTo(x + width, y + height - r);
+      ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+      ctx.lineTo(x + r, y + height);
+      ctx.quadraticCurveTo(x, y + height, x, y + height - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    }
+
+    function fillRoundRect(ctx, x, y, width, height, radius, fill, stroke, lineWidth) {
+      roundRectPath(ctx, x, y, width, height, radius);
+      if (fill) {
+        ctx.fillStyle = fill;
+        ctx.fill();
+      }
+      if (stroke) {
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = lineWidth || 1;
+        ctx.stroke();
+      }
+    }
+
+    function wrapCanvasLines(ctx, text, maxWidth) {
+      const paragraphs = String(text === undefined || text === null ? "" : text).split(
+        /\r?\n/
+      );
+      const lines = [];
+      paragraphs.forEach(function (paragraph) {
+        if (!paragraph) {
+          lines.push("");
+          return;
+        }
+        let current = "";
+        const noLineStart = "，。、；：！？）》】」』,.!?;:%)";
+        Array.from(paragraph).forEach(function (character) {
+          const candidate = current + character;
+          if (current && ctx.measureText(candidate).width > maxWidth) {
+            if (noLineStart.indexOf(character) !== -1) {
+              current = candidate;
+              return;
+            }
+            lines.push(current);
+            current = character;
+          } else {
+            current = candidate;
+          }
+        });
+        if (current) {
+          lines.push(current);
+        }
+      });
+      return lines.length ? lines : [""];
+    }
+
+    function fitCanvasText(ctx, text, maxWidth) {
+      const value = String(text || "");
+      if (ctx.measureText(value).width <= maxWidth) {
+        return value;
+      }
+      let result = value;
+      while (result.length && ctx.measureText(result + "…").width > maxWidth) {
+        result = result.slice(0, -1);
+      }
+      return result + "…";
+    }
+
+    function formatHandicapNumber(value) {
+      const number = Number(value) || 0;
+      return number > 0 ? "+" + number : String(number);
+    }
+
+    function buildAiPredictionCanvas(prediction) {
+      const WIDTH = 900;
+      const PAD = 44;
+      const CONTENT_W = WIDTH - PAD * 2;
+      const MAX_HEIGHT = 2600;
+      const SCALE = 2;
+      const tall = document.createElement("canvas");
+      tall.width = WIDTH * SCALE;
+      tall.height = MAX_HEIGHT * SCALE;
+      const ctx = tall.getContext("2d");
+      if (!ctx) {
+        throw new Error("无法创建画布");
+      }
+      ctx.scale(SCALE, SCALE);
+      ctx.textBaseline = "alphabetic";
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, WIDTH, MAX_HEIGHT);
+
+      const names = {
+        red: teams.red.name || "红队",
+        green: teams.green.name || "绿队",
+      };
+      const redColor = safeCanvasColor(teams.red.color, "#e53935");
+      const greenColor = safeCanvasColor(teams.green.color, "#2e7d32");
+      const matchTitleEl = document.querySelector(".board-heading h1");
+      const matchTitle =
+        (matchTitleEl ? matchTitleEl.textContent : "").trim() || "AI 比赛预测";
+
+      const headerH = 112;
+      const grad = ctx.createLinearGradient(0, 0, WIDTH, headerH);
+      grad.addColorStop(0, "#0b3d2a");
+      grad.addColorStop(1, "#14694a");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, WIDTH, headerH);
+      ctx.fillStyle = "#bff3d7";
+      ctx.font = canvasFont(700, 14);
+      ctx.fillText("DEEPSEEK · AI 受让球预测", PAD, 40);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = canvasFont(800, 30);
+      ctx.fillText(fitCanvasText(ctx, matchTitle, CONTENT_W - 220), PAD, 82);
+      const now = new Date();
+      const pad2 = function (number) {
+        return String(number).padStart(2, "0");
+      };
+      const generatedText =
+        "生成时间 " +
+        now.getFullYear() +
+        "-" +
+        pad2(now.getMonth() + 1) +
+        "-" +
+        pad2(now.getDate()) +
+        " " +
+        pad2(now.getHours()) +
+        ":" +
+        pad2(now.getMinutes());
+      ctx.fillStyle = "rgba(255,255,255,0.78)";
+      ctx.font = canvasFont(500, 13);
+      ctx.textAlign = "right";
+      ctx.fillText(generatedText, WIDTH - PAD, 40);
+      ctx.textAlign = "left";
+      let y = headerH + 28;
+
+      if (!prediction || prediction.structured === false) {
+        const rawText =
+          prediction && prediction.raw_text
+            ? String(prediction.raw_text).slice(0, 4000)
+            : "DeepSeek 未返回可展示的预测内容。";
+        ctx.font = canvasFont(500, 15);
+        const lines = wrapCanvasLines(ctx, rawText, CONTENT_W - 36);
+        const lineH = 27;
+        const cardH = Math.max(90, 32 + lines.length * lineH);
+        fillRoundRect(ctx, PAD, y, CONTENT_W, cardH, 16, "#f7faf8", "#dbe5dd", 1);
+        ctx.fillStyle = "#14231b";
+        ctx.font = canvasFont(500, 15);
+        lines.forEach(function (line, index) {
+          ctx.fillText(line, PAD + 18, y + 34 + index * lineH);
+        });
+        y += cardH + 24;
+      } else {
+        const redAdvantages = Array.isArray(prediction.red_advantages)
+          ? prediction.red_advantages
+          : [];
+        const greenAdvantages = Array.isArray(prediction.green_advantages)
+          ? prediction.green_advantages
+          : [];
+        const keyPlayers = Array.isArray(prediction.key_players)
+          ? prediction.key_players
+          : [];
+        const tacticalNotes = Array.isArray(prediction.tactical_notes)
+          ? prediction.tactical_notes
+          : [];
+        const winnerLabels = {
+          red: names.red + "胜",
+          green: names.green + "胜",
+          draw: "平局",
+        };
+        const winnerText =
+          prediction.winner && winnerLabels[prediction.winner]
+            ? winnerLabels[prediction.winner]
+            : "";
+
+        if (prediction.handicap || prediction.winner) {
+          const heroH = prediction.handicap ? 208 : 132;
+          fillRoundRect(ctx, PAD, y, CONTENT_W, heroH, 20, "#f4f8f5", "#dbe5dd", 1);
+
+          const drawSideTeam = function (team, name, color, isRight) {
+            const dotR = 9;
+            ctx.font = canvasFont(800, 20);
+            const nameW = ctx.measureText(name).width;
+            const totalW = dotR * 2 + 10 + nameW;
+            const startX = isRight
+              ? WIDTH - PAD - 24 - totalW
+              : PAD + 24;
+            ctx.beginPath();
+            ctx.arc(startX + dotR, y + 44, dotR, 0, Math.PI * 2);
+            ctx.fillStyle = color;
+            ctx.fill();
+            ctx.fillStyle = "#14231b";
+            ctx.font = canvasFont(800, 20);
+            ctx.textAlign = "left";
+            ctx.fillText(name, startX + dotR * 2 + 10, y + 51);
+            ctx.font = canvasFont(500, 13);
+            ctx.fillStyle = "#7b8b81";
+            ctx.fillText(
+              formationLabel(teams[team].formation) +
+                " · " +
+                teams[team].count +
+                " 人制",
+              startX,
+              y + 78
+            );
+          };
+          drawSideTeam("red", names.red, redColor, false);
+          drawSideTeam("green", names.green, greenColor, true);
+
+          const centerX = WIDTH / 2;
+          ctx.textAlign = "center";
+          if (prediction.handicap) {
+            ctx.font = canvasFont(700, 13);
+            ctx.fillStyle = "#0f5c3f";
+            ctx.fillText("预测受让球", centerX, y + 38);
+            ctx.font = canvasFont(800, 32);
+            ctx.fillStyle = "#14231b";
+            ctx.fillText(
+              fitCanvasText(ctx, prediction.handicap.headline || "—", CONTENT_W - 280),
+              centerX,
+              y + 84
+            );
+            if (prediction.handicap.description) {
+              ctx.font = canvasFont(500, 13);
+              ctx.fillStyle = "#55665c";
+              ctx.fillText(
+                fitCanvasText(
+                  ctx,
+                  prediction.handicap.description,
+                  CONTENT_W - 240
+                ),
+                centerX,
+                y + 110
+              );
+            }
+            ctx.font = canvasFont(800, 14);
+            ctx.fillStyle = "#14231b";
+            ctx.fillText(
+              names.red +
+                " " +
+                formatHandicapNumber(prediction.handicap.red_handicap) +
+                "   ·   " +
+                names.green +
+                " " +
+                formatHandicapNumber(prediction.handicap.green_handicap),
+              centerX,
+              y + 138
+            );
+          } else {
+            ctx.font = canvasFont(700, 13);
+            ctx.fillStyle = "#0f5c3f";
+            ctx.fillText("AI 预测", centerX, y + 38);
+            ctx.font = canvasFont(800, 28);
+            ctx.fillStyle = "#14231b";
+            ctx.fillText(
+              fitCanvasText(ctx, winnerText || "预测完成", CONTENT_W - 280),
+              centerX,
+              y + 82
+            );
+          }
+
+          let badgeText = winnerText;
+          if (prediction.confidence) {
+            badgeText +=
+              (badgeText ? " · 置信度 " : "置信度 ") + prediction.confidence;
+          }
+          if (badgeText) {
+            ctx.font = canvasFont(700, 13);
+            const badgeW = Math.min(
+              CONTENT_W - 280,
+              ctx.measureText(badgeText).width + 34
+            );
+            const badgeH = 30;
+            const badgeY = y + heroH - 52;
+            fillRoundRect(
+              ctx,
+              centerX - badgeW / 2,
+              badgeY,
+              badgeW,
+              badgeH,
+              15,
+              "#ffffff",
+              "#dbe5dd",
+              1
+            );
+            ctx.fillStyle = "#55665c";
+            ctx.font = canvasFont(700, 13);
+            ctx.fillText(fitCanvasText(ctx, badgeText, badgeW - 20), centerX, badgeY + 20);
+          }
+          ctx.textAlign = "left";
+          y += heroH + 26;
+        }
+
+        if (prediction.probabilities) {
+          const p = prediction.probabilities;
+          ctx.font = canvasFont(800, 17);
+          ctx.fillStyle = "#14231b";
+          ctx.fillText("胜平负概率", PAD, y + 17);
+          y += 28;
+          const rows = [
+            [names.red + "胜", Number(p.red_win) || 0, redColor],
+            ["平局", Number(p.draw) || 0, "#94a3b8"],
+            [names.green + "胜", Number(p.green_win) || 0, greenColor],
+          ];
+          rows.forEach(function (row) {
+            const rowTop = y;
+            ctx.font = canvasFont(700, 14);
+            ctx.fillStyle = "#55665c";
+            ctx.textAlign = "left";
+            ctx.fillText(row[0], PAD, rowTop + 19);
+            const barX = PAD + 110;
+            const barW = CONTENT_W - 110 - 58;
+            fillRoundRect(ctx, barX, rowTop + 8, barW, 12, 6, "#edf2ee", null, 0);
+            const value = Math.max(0, Math.min(100, row[1]));
+            if (value > 0) {
+              fillRoundRect(
+                ctx,
+                barX,
+                rowTop + 8,
+                Math.max(6, (barW * value) / 100),
+                12,
+                6,
+                row[2],
+                null,
+                0
+              );
+            }
+            ctx.font = canvasFont(800, 14);
+            ctx.fillStyle = "#14231b";
+            ctx.textAlign = "right";
+            ctx.fillText(Math.round(value) + "%", WIDTH - PAD, rowTop + 19);
+            ctx.textAlign = "left";
+            y += 34;
+          });
+          y += 8;
+        }
+
+        if (prediction.summary) {
+          ctx.font = canvasFont(800, 17);
+          ctx.fillStyle = "#14231b";
+          ctx.fillText("总体判断", PAD, y + 17);
+          y += 28;
+          ctx.font = canvasFont(500, 15);
+          const lines = wrapCanvasLines(ctx, prediction.summary, CONTENT_W - 36);
+          const lineH = 26;
+          const cardH = 28 + lines.length * lineH;
+          fillRoundRect(ctx, PAD, y, CONTENT_W, cardH, 16, "#f7faf8", "#dbe5dd", 1);
+          ctx.font = canvasFont(500, 15);
+          ctx.fillStyle = "#14231b";
+          lines.forEach(function (line, index) {
+            ctx.fillText(line, PAD + 18, y + 32 + index * lineH);
+          });
+          y += cardH + 24;
+        }
+
+        if (redAdvantages.length || greenAdvantages.length) {
+          ctx.font = canvasFont(800, 17);
+          ctx.fillStyle = "#14231b";
+          ctx.fillText("双方优势", PAD, y + 17);
+          y += 28;
+          const gap = 16;
+          const colW = (CONTENT_W - gap) / 2;
+          const columns = [
+            {
+              title: names.red + "优势",
+              items: redAdvantages,
+              color: redColor,
+              x: PAD,
+            },
+            {
+              title: names.green + "优势",
+              items: greenAdvantages,
+              color: greenColor,
+              x: PAD + colW + gap,
+            },
+          ];
+          const prepared = columns.map(function (col) {
+            ctx.font = canvasFont(500, 14);
+            const items = (col.items.length ? col.items : ["暂无"]).map(
+              function (item) {
+                return wrapCanvasLines(ctx, item, colW - 52);
+              }
+            );
+            let contentH = 0;
+            items.forEach(function (lines) {
+              contentH += Math.max(24, lines.length * 23 + 5);
+            });
+            return { col: col, items: items, height: 48 + contentH };
+          });
+          const cardH = Math.max(prepared[0].height, prepared[1].height);
+          prepared.forEach(function (entry) {
+            const col = entry.col;
+            fillRoundRect(ctx, col.x, y, colW, cardH, 16, "#ffffff", "#dbe5dd", 1);
+            ctx.save();
+            roundRectPath(ctx, col.x, y, colW, 8, 4);
+            ctx.fillStyle = col.color;
+            ctx.fill();
+            ctx.restore();
+            ctx.fillStyle = "#14231b";
+            ctx.font = canvasFont(800, 15);
+            ctx.fillText(col.title, col.x + 16, y + 34);
+            let itemY = y + 52;
+            entry.items.forEach(function (lines) {
+              ctx.fillStyle = col.color;
+              ctx.beginPath();
+              ctx.arc(col.x + 20, itemY - 5, 3, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.font = canvasFont(500, 14);
+              ctx.fillStyle = "#55665c";
+              lines.forEach(function (line, lineIndex) {
+                ctx.fillText(line, col.x + 32, itemY + lineIndex * 23);
+              });
+              itemY += Math.max(24, lines.length * 23 + 5);
+            });
+          });
+          y += cardH + 24;
+        }
+
+        const drawListSection = function (title, items, accentColor) {
+          ctx.font = canvasFont(800, 17);
+          ctx.fillStyle = "#14231b";
+          ctx.fillText(title, PAD, y + 17);
+          y += 28;
+          ctx.font = canvasFont(500, 14);
+          const preparedItems = items.map(function (item) {
+            return wrapCanvasLines(ctx, item, CONTENT_W - 56);
+          });
+          let contentH = 0;
+          preparedItems.forEach(function (lines) {
+            contentH += Math.max(24, lines.length * 23 + 5);
+          });
+          const cardH = 36 + contentH;
+          fillRoundRect(ctx, PAD, y, CONTENT_W, cardH, 16, "#ffffff", "#dbe5dd", 1);
+          ctx.save();
+          roundRectPath(ctx, PAD, y, CONTENT_W, 8, 4);
+          ctx.fillStyle = accentColor;
+          ctx.fill();
+          ctx.restore();
+          let itemY = y + 38;
+          preparedItems.forEach(function (lines) {
+            ctx.fillStyle = accentColor;
+            ctx.beginPath();
+            ctx.arc(PAD + 20, itemY - 5, 3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.font = canvasFont(500, 14);
+            ctx.fillStyle = "#55665c";
+            lines.forEach(function (line, lineIndex) {
+              ctx.fillText(line, PAD + 32, itemY + lineIndex * 23);
+            });
+            itemY += Math.max(24, lines.length * 23 + 5);
+          });
+          y += cardH + 24;
+        };
+        if (keyPlayers.length) {
+          drawListSection("关键球员", keyPlayers, "#6d3fd1");
+        }
+        if (tacticalNotes.length) {
+          drawListSection("战术提示", tacticalNotes, "#0f766e");
+        }
+      }
+
+      const disclaimer =
+        prediction && prediction.disclaimer
+          ? prediction.disclaimer
+          : "预测由 AI 根据双方赛季数据生成，仅供娱乐参考。";
+      ctx.fillStyle = "#dbe5dd";
+      ctx.fillRect(PAD, y, CONTENT_W, 1);
+      y += 16;
+      ctx.font = canvasFont(500, 12);
+      ctx.fillStyle = "#7b8b81";
+      const footerLines = wrapCanvasLines(ctx, disclaimer, CONTENT_W);
+      footerLines.forEach(function (line, index) {
+        ctx.fillText(line, PAD, y + 12 + index * 19);
+      });
+      y += footerLines.length * 19 + 12;
+      ctx.fillStyle = "#9aa9a0";
+      ctx.font = canvasFont(500, 11);
+      ctx.textAlign = "right";
+      ctx.fillText("由 DeepSeek 生成 · 绿茵排阵", WIDTH - PAD, y + 12);
+      ctx.textAlign = "left";
+      y += 28;
+
+      const finalHeight = Math.max(320, Math.min(MAX_HEIGHT, Math.ceil(y)));
+      const finalCanvas = document.createElement("canvas");
+      finalCanvas.width = WIDTH * SCALE;
+      finalCanvas.height = finalHeight * SCALE;
+      const finalCtx = finalCanvas.getContext("2d");
+      finalCtx.drawImage(
+        tall,
+        0,
+        0,
+        WIDTH * SCALE,
+        finalHeight * SCALE,
+        0,
+        0,
+        WIDTH * SCALE,
+        finalHeight * SCALE
+      );
+      return finalCanvas;
+    }
+
+    async function handleAiScreenshot() {
+      if (!lastPrediction || aiScreenshotBusy) {
+        return;
+      }
+      aiScreenshotBusy = true;
+      try {
+        const canvas = buildAiPredictionCanvas(lastPrediction);
+        const blob = await new Promise(function (resolve) {
+          canvas.toBlob(resolve, "image/png");
+        });
+        if (!blob) {
+          throw new Error("无法生成图片");
+        }
+        const matchTitleEl = document.querySelector(".board-heading h1");
+        const safeTitle =
+          ((matchTitleEl ? matchTitleEl.textContent : "") || "AI预测")
+            .trim()
+            .replace(/[\\/:*?"<>|]/g, "_")
+            .slice(0, 40) || "AI预测";
+        const now = new Date();
+        const pad2 = function (number) {
+          return String(number).padStart(2, "0");
+        };
+        const stamp =
+          now.getFullYear() +
+          pad2(now.getMonth() + 1) +
+          pad2(now.getDate()) +
+          "_" +
+          pad2(now.getHours()) +
+          pad2(now.getMinutes()) +
+          pad2(now.getSeconds());
+        const filename = "AI预测_" + safeTitle + "_" + stamp + ".png";
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = filename;
+        link.style.display = "none";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(function () {
+          URL.revokeObjectURL(url);
+        }, 2000);
+        window.showToast("预测结果图片已生成并开始下载。", "success");
+      } catch (error) {
+        window.showToast("生成预测图片失败，请重试。", "error");
+      } finally {
+        aiScreenshotBusy = false;
+      }
     }
 
     async function handleAiPredict() {
@@ -1683,6 +2300,10 @@
       aiModal.addEventListener("click", function (event) {
         if (event.target.closest("[data-ai-close]")) {
           closeAiModal();
+          return;
+        }
+        if (event.target.closest("[data-ai-screenshot]")) {
+          handleAiScreenshot();
           return;
         }
         if (event.target.closest("[data-ai-retry]")) {
