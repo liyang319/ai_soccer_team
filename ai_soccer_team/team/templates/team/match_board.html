@@ -2,17 +2,18 @@
 {% load static %}
 
 {% block title %}{{ match.title }} · 排阵看板{% endblock %}
+{% block body_class %}board-body{% endblock %}
 {% block page_class %}board-page{% endblock %}
 
 {% block content %}
 <div class="board-top">
   <div class="board-title-row">
-    <div>
+    <div class="board-heading">
       <a class="back-link" href="{% url 'team:match_list' %}">
         <span aria-hidden="true">&larr;</span> 比赛列表
       </a>
-      <p class="eyebrow">排阵看板 · {{ match.date|date:"Y年n月j日 l" }}</p>
       <h1>{{ match.title }}</h1>
+      <span class="board-date">排阵看板 · {{ match.date|date:"Y年n月j日 l" }}</span>
     </div>
     <div class="board-head-actions">
       <span class="save-status" id="save-status" data-state="saved" role="status" aria-live="polite">已保存</span>
@@ -37,7 +38,7 @@
         <span>{{ match.red_count }} 人制 · 已排 <b data-filled="red">0</b>/{{ match.red_count }}</span>
       </div>
     </div>
-    <p class="board-tip">从备选区拖拽球员到球场位置，拖到已占位置会自动互换，拖回备选区即可移出；也可以依次点击球员和位置完成操作。切换上方阵型会保留已排球员并自动重排站位，复位只清空排阵并保留当前阵型。</p>
+    <p class="board-tip">拖拽或点击球员排阵；切换阵型会保留已排球员并重排站位；复位只清空排阵并保留当前阵型。</p>
     <div class="board-team board-team-right" style="--team-color: {{ match.green_color }}; --team-text: {{ green_text_color }};">
       <label class="formation-picker">
         <span class="sr-only">绿队阵型</span>
