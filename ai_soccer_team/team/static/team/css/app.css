@@ -3615,3 +3615,51 @@ body.ai-modal-open .page.board-page {
     grid-template-columns: 68px minmax(0, 1fr) 38px;
   }
 }
+
+/* ---------- 自由模式 ---------- */
+
+.pitch-slots {
+  pointer-events: none;
+}
+
+.slot {
+  pointer-events: auto;
+}
+
+.free-zones {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.free-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  pointer-events: none;
+  transition: background 0.12s ease, box-shadow 0.12s ease;
+}
+
+.free-zone-left {
+  left: 0;
+}
+
+.free-zone-right {
+  right: 0;
+}
+
+.free-zone.is-active {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+.free-zone.is-drag-over {
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.55);
+}
+
+.slot-free .token-disc {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), 0 8px 16px -8px rgba(0, 0, 0, 0.65);
+}

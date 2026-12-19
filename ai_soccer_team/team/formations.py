@@ -4,6 +4,16 @@ PLAYER_COUNTS = (9, 10, 11, 12, 13)
 DEFAULT_COUNTS = {"red": 11, "green": 11}
 DEFAULT_FORMATIONS = {"red": "4-4-2", "green": "4-3-3"}
 
+FREE_FORMATION = "free"
+FREE_FORMATION_LABEL = "自由模式"
+FREE_SLOT_LABEL = "自由站位"
+
+# 自由模式坐标范围（球场百分比）：红队仅左半场，绿队仅右半场。
+FREE_POSITION_BOUNDS = {
+    "red": {"x_min": 4.0, "x_max": 46.0, "y_min": 10.0, "y_max": 90.0},
+    "green": {"x_min": 54.0, "x_max": 96.0, "y_min": 10.0, "y_max": 90.0},
+}
+
 # 门将单独占 1 人，元组中每项是一条外场线的人数，总和应为 人数 - 1。
 FORMATIONS = {
     9: {
@@ -32,6 +42,9 @@ FORMATIONS = {
         "4-4-3": (4, 4, 3),
         "4-3-4": (4, 3, 4),
         "3-5-3": (3, 5, 3),
+        "5-4-2": (5, 4, 2),
+        "5-5-1": (5, 5, 1),
+        "5-2-3-1": (5, 2, 3, 1),
         "3-4-3-1": (3, 4, 3, 1),
         "4-2-3-2": (4, 2, 3, 2),
     },
@@ -57,6 +70,14 @@ _RED_FIRST_LINE_X = 16.0
 _RED_LAST_LINE_X = 42.0
 
 
+def is_free_formation(formation):
+    return formation == FREE_FORMATION
+
+
+def formation_label(formation):
+    return FREE_FORMATION_LABEL if is_free_formation(formation) else formation
+
+
 def is_valid_formation(count, formation):
     if isinstance(count, bool) or not isinstance(formation, str):
         return False
@@ -64,22 +85,56 @@ def is_valid_formation(count, formation):
         count = int(count)
     except (TypeError, ValueError):
         return False
+    if count not in PLAYER_COUNTS:
+        return False
+    if is_free_formation(formation):
+        return True
     return formation in FORMATIONS.get(count, {})
 
 
 def get_slot_count(count, formation):
     if not is_valid_formation(count, formation):
         return 0
+    if is_free_formation(formation):
+        return int(count)
     return 1 + sum(FORMATIONS[int(count)][formation])
 
 
-def formations_for_count(count):
+def formations_for_count(count, include_free=False):
     if isinstance(count, bool):
         return []
     try:
-        return list(FORMATIONS[int(count)])
+        names = list(FORMATIONS[int(count)])
     except (KeyError, TypeError, ValueError):
         return []
+    if include_free:
+        names.append(FREE_FORMATION)
+    return names
+
+
+def default_free_coordinates(count, team):
+    if team not in TEAM_KEYS or isinstance(count, bool):
+        return []
+    try:
+        count = int(count)
+    except (TypeError, ValueError):
+        return []
+    bounds = FREE_POSITION_BOUNDS[team]
+    slots = []
+    for index in range(count):
+        column = index % 4
+        row = index // 4
+        x = bounds["x_min"] + (bounds["x_max"] - bounds["x_min"]) * ((column + 1) / 5)
+        y = bounds["y_min"] + (bounds["y_max"] - bounds["y_min"]) * ((row + 1) / 5)
+        slots.append(
+            {
+                "index": index,
+                "x": round(x, 2),
+                "y": round(y, 2),
+                "label": FREE_SLOT_LABEL,
+            }
+        )
+    return slots
 
 
 def line_labels(num_lines):
@@ -117,7 +172,11 @@ def _red_slots(count, formation):
 
 
 def get_slots(count, formation, team):
-    if team not in TEAM_KEYS or not is_valid_formation(count, formation):
+    if (
+        team not in TEAM_KEYS
+        or not is_valid_formation(count, formation)
+        or is_free_formation(formation)
+    ):
         return []
     slots = _red_slots(count, formation)
     if team == "green":

@@ -1,5 +1,5 @@
 {% extends "team/base.html" %}
-{% load static %}
+{% load static team_tags %}
 
 {% block title %}{{ match.title }} · 排阵看板{% endblock %}
 {% block body_class %}board-body{% endblock %}
@@ -29,7 +29,7 @@
         <span class="sr-only">红队阵型</span>
         <select class="board-team-badge formation-select" id="red-formation-select" data-formation-select="red" aria-label="红队阵型">
           {% for option in formation_options.red %}
-          <option value="{{ option }}"{% if option == match.red_formation %} selected{% endif %}>{{ option }}</option>
+          <option value="{{ option.value }}"{% if option.value == match.red_formation %} selected{% endif %}>{{ option.label }}</option>
           {% endfor %}
         </select>
       </label>
@@ -44,7 +44,7 @@
         <span class="sr-only">绿队阵型</span>
         <select class="board-team-badge formation-select" id="green-formation-select" data-formation-select="green" aria-label="绿队阵型">
           {% for option in formation_options.green %}
-          <option value="{{ option }}"{% if option == match.green_formation %} selected{% endif %}>{{ option }}</option>
+          <option value="{{ option.value }}"{% if option.value == match.green_formation %} selected{% endif %}>{{ option.label }}</option>
           {% endfor %}
         </select>
       </label>
@@ -89,6 +89,10 @@
         <span class="pitch-team-tag pitch-team-tag-left" style="background: {{ match.red_color }}; color: {{ red_text_color }};">红队 · 左半场</span>
         <span class="pitch-team-tag pitch-team-tag-right" style="background: {{ match.green_color }}; color: {{ green_text_color }};">绿队 · 右半场</span>
       </div>
+      <div class="free-zones" id="free-zones" aria-hidden="true">
+        <div class="free-zone free-zone-left" data-free-team="red"></div>
+        <div class="free-zone free-zone-right" data-free-team="green"></div>
+      </div>
       <div class="pitch-slots" id="pitch-slots"></div>
     </div>
   </div>
@@ -130,5 +134,5 @@
 
 {% block scripts %}
 {{ board_payload|json_script:"board-data" }}
-<script src="{% static 'team/js/board.js' %}" defer></script>
+<script src="{% versioned_static 'team/js/board.js' %}" defer></script>
 {% endblock %}

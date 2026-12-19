@@ -34,7 +34,7 @@
       options.forEach(function (name) {
         const option = document.createElement("option");
         option.value = name;
-        option.textContent = name;
+        option.textContent = name === "free" ? "自由模式" : name;
         formationSelect.appendChild(option);
       });
       formationSelect.value = options.indexOf(previous) !== -1 ? previous : options[0];

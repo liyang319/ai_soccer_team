@@ -4,7 +4,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .colors import DEFAULT_GREEN, DEFAULT_RED
-from .formations import DEFAULT_COUNTS, DEFAULT_FORMATIONS, PLAYER_COUNTS
+from .formations import DEFAULT_COUNTS, DEFAULT_FORMATIONS, PLAYER_COUNTS, formation_label
 
 
 class Player(models.Model):
@@ -67,6 +67,7 @@ class Match(models.Model):
     red_color = models.CharField("红队队服颜色", max_length=7, default=DEFAULT_RED)
     green_color = models.CharField("绿队队服颜色", max_length=7, default=DEFAULT_GREEN)
     lineup = models.JSONField("阵容", default=dict, blank=True)
+    free_positions = models.JSONField("自由站位", default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -90,6 +91,14 @@ class Match(models.Model):
 
     def get_absolute_url(self):
         return reverse("team:match_board", args=[self.pk])
+
+    @property
+    def red_formation_label(self):
+        return formation_label(self.red_formation)
+
+    @property
+    def green_formation_label(self):
+        return formation_label(self.green_formation)
 
 
 class AppSetting(models.Model):

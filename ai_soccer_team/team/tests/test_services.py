@@ -4,10 +4,13 @@ from team.models import Match, Player
 from team.services import (
     empty_lineup,
     lineup_references_player,
+    preserve_free_positions,
     preserve_lineup,
+    sanitize_free_positions,
     sanitize_lineup,
     sanitize_match_lineup,
     scrub_player,
+    validate_free_positions,
     validate_lineup,
 )
 
@@ -272,3 +275,151 @@ class LineupReferenceTests(TestCase):
         self.assertFalse(lineup_references_player({"red": "bad"}, 1))
         self.assertTrue(lineup_references_player({"red": {"0": 7}}, 7))
         self.assertFalse(lineup_references_player({"red": {"0": True}}, 1))
+
+
+class FreePositionServiceTests(TestCase):
+    def setUp(self):
+        self.counts = {"red": 9, "green": 9}
+        self.formations = {"red": "free", "green": "2-3-3"}
+        self.lineup = {"red": {"0": 11, "1": 12}, "green": {"0": 13}}
+
+    def test_sanitize_clamps_out_of_bounds_and_ignores_fixed_teams(self):
+        raw = {
+            "red": {
+                "0": {"x": 15, "y": 20},
+                "1": {"x": 99, "y": -5},
+                "3": {"x": 20, "y": 20},
+            },
+            "green": {"0": {"x": 20, "y": 20}},
+        }
+        cleaned = sanitize_free_positions(raw, self.lineup, self.counts, self.formations)
+        self.assertEqual(
+            cleaned,
+            {
+                "red": {
+                    "0": {"x": 15.0, "y": 20.0},
+                    "1": {"x": 46.0, "y": 10.0},
+                },
+                "green": {},
+            },
+        )
+
+    def test_sanitize_fills_default_for_missing_positions(self):
+        cleaned = sanitize_free_positions(
+            {"red": {"0": {"x": 15, "y": 20}}},
+            self.lineup,
+            self.counts,
+            self.formations,
+        )
+        self.assertEqual(cleaned["red"]["0"], {"x": 15.0, "y": 20.0})
+        self.assertIn("1", cleaned["red"])
+        self.assertGreaterEqual(cleaned["red"]["1"]["x"], 4.0)
+        self.assertLessEqual(cleaned["red"]["1"]["x"], 46.0)
+
+    def test_validate_accepts_and_reports_errors(self):
+        cleaned, errors = validate_free_positions(
+            {"red": {"0": {"x": 15, "y": 20}}},
+            {"red": {"0": 11}, "green": {}},
+            self.counts,
+            self.formations,
+        )
+        self.assertEqual(errors, [])
+        self.assertEqual(cleaned, {"red": {"0": {"x": 15.0, "y": 20.0}}, "green": {}})
+
+        cases = [
+            ({"red": {}}, {"red": {"0": 11}}, "缺少自由站位坐标"),
+            ({"red": {"0": {"x": 50.0, "y": 20.0}}}, {"red": {"0": 11}}, "超出允许范围"),
+            ({"red": {"0": {"x": "bad", "y": 20.0}}}, {"red": {"0": 11}}, "格式不正确"),
+            ({"red": {"0": "bad"}}, {"red": {"0": 11}}, "格式不正确"),
+            ({"blue": {}}, {"red": {"0": 11}}, "未知队伍"),
+        ]
+        for raw, lineup, expected in cases:
+            with self.subTest(expected=expected):
+                _, errors = validate_free_positions(
+                    raw, lineup, self.counts, self.formations
+                )
+                self.assertTrue(any(expected in error for error in errors))
+
+        _, errors = validate_free_positions(
+            "bad", {"red": {"0": 11}}, self.counts, self.formations
+        )
+        self.assertIn("自由站位数据格式不正确。", errors[0])
+
+        cleaned, errors = validate_free_positions(
+            "bad",
+            {"red": {"0": 11}, "green": {}},
+            self.counts,
+            {"red": "3-3-2", "green": "2-3-3"},
+        )
+        self.assertEqual(errors, [])
+        self.assertEqual(cleaned, {"red": {}, "green": {}})
+
+    def test_preserve_positions_filters_slots_and_clears_on_setup_change(self):
+        old_positions = {
+            "red": {
+                "0": {"x": 15.0, "y": 20.0},
+                "1": {"x": 30.0, "y": 60.0},
+            },
+            "green": {},
+        }
+        preserved_lineup = {"red": {"0": 11}, "green": {}}
+        preserved = preserve_free_positions(
+            old_positions,
+            self.counts,
+            self.formations,
+            self.counts,
+            self.formations,
+            preserved_lineup,
+        )
+        self.assertEqual(
+            preserved,
+            {"red": {"0": {"x": 15.0, "y": 20.0}}, "green": {}},
+        )
+
+        preserved = preserve_free_positions(
+            old_positions,
+            self.counts,
+            self.formations,
+            {"red": 10, "green": 9},
+            self.formations,
+            preserved_lineup,
+        )
+        self.assertEqual(preserved, {"red": {}, "green": {}})
+
+        preserved = preserve_free_positions(
+            old_positions,
+            self.counts,
+            self.formations,
+            self.counts,
+            {"red": "3-3-2", "green": "2-3-3"},
+            preserved_lineup,
+        )
+        self.assertEqual(preserved, {"red": {}, "green": {}})
+
+    def test_scrub_player_removes_free_position(self):
+        players = make_players(3)
+        match = Match.objects.create(
+            title="自由站位测试",
+            red_count=9,
+            red_formation="free",
+            green_count=9,
+            green_formation="2-3-3",
+        )
+        match.participants.set(players)
+        match.lineup = {"red": {"0": players[0].pk, "1": players[1].pk}, "green": {}}
+        match.free_positions = {
+            "red": {
+                "0": {"x": 15.0, "y": 20.0},
+                "1": {"x": 30.0, "y": 60.0},
+            },
+            "green": {},
+        }
+        match.save()
+
+        scrub_player(players[0])
+        match.refresh_from_db()
+        self.assertEqual(match.lineup["red"], {"1": players[1].pk})
+        self.assertEqual(
+            match.free_positions["red"], {"1": {"x": 30.0, "y": 60.0}}
+        )
+        self.assertEqual(match.free_positions["green"], {})

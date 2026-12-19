@@ -20,23 +20,32 @@ from .deepseek import DeepSeekError, build_match_payload, generate_prediction
 from .formations import (
     DEFAULT_COUNTS,
     DEFAULT_FORMATIONS,
-    FORMATIONS,
+    FREE_FORMATION,
+    FREE_POSITION_BOUNDS,
+    PLAYER_COUNTS,
     TEAM_KEYS,
     TEAM_NAMES,
+    default_free_coordinates,
+    formation_label,
     formations_for_count,
     get_slots,
+    is_free_formation,
     is_valid_formation,
 )
 from .excel_import import RosterImportError, import_roster, parse_roster_excel
 from .forms import DeepSeekSettingsForm, MatchSetupForm, PlayerForm
 from .models import AppSetting, Match, Player
 from .services import (
+    empty_free_positions,
     empty_lineup,
     match_counts,
     match_formations,
+    preserve_free_positions,
     preserve_lineup,
+    sanitize_free_positions,
     sanitize_match_lineup,
     scrub_player,
+    validate_free_positions,
     validate_match_lineup,
 )
 
@@ -327,6 +336,7 @@ def match_setup(request, pk=None):
                     red_color=data["red_color"],
                     green_color=data["green_color"],
                     lineup=empty_lineup(),
+                    free_positions=empty_free_positions(),
                 )
                 match.save()
                 match.participants.set(participants)
@@ -334,6 +344,15 @@ def match_setup(request, pk=None):
             else:
                 old_counts = match_counts(match)
                 old_formations = match_formations(match)
+                old_free_positions = match.free_positions
+                new_lineup = preserve_lineup(
+                    match.lineup,
+                    old_counts,
+                    old_formations,
+                    new_counts,
+                    new_formations,
+                    participant_ids,
+                )
                 match.title = data["title"]
                 match.date = data["date"]
                 match.red_count = new_counts["red"]
@@ -342,13 +361,14 @@ def match_setup(request, pk=None):
                 match.green_formation = new_formations["green"]
                 match.red_color = data["red_color"]
                 match.green_color = data["green_color"]
-                match.lineup = preserve_lineup(
-                    match.lineup,
+                match.lineup = new_lineup
+                match.free_positions = preserve_free_positions(
+                    old_free_positions,
                     old_counts,
                     old_formations,
                     new_counts,
                     new_formations,
-                    participant_ids,
+                    new_lineup,
                 )
                 match.save()
                 match.participants.set(participants)
@@ -393,7 +413,8 @@ def match_setup(request, pk=None):
         "required_players": required_players,
         "color_presets": COLOR_PRESETS,
         "formations_data": {
-            str(count): list(formations) for count, formations in FORMATIONS.items()
+            str(count): formations_for_count(count, include_free=True)
+            for count in PLAYER_COUNTS
         },
     }
     return render(request, "team/match_setup.html", context)
@@ -417,10 +438,16 @@ def match_board(request, pk):
 
     participants = list(match.participants.all())
     participant_ids = {player.pk for player in participants}
+    counts = match_counts(match)
+    formations_map = match_formations(match)
     cleaned = sanitize_match_lineup(match, participant_ids=participant_ids)
-    if cleaned != match.lineup:
+    cleaned_free = sanitize_free_positions(
+        match.free_positions, cleaned, counts, formations_map, fill_defaults=True
+    )
+    if cleaned != match.lineup or cleaned_free != match.free_positions:
         match.lineup = cleaned
-        match.save(update_fields=["lineup", "updated_at"])
+        match.free_positions = cleaned_free
+        match.save(update_fields=["lineup", "free_positions", "updated_at"])
 
     teams_payload = {}
     formation_options = {}
@@ -428,20 +455,30 @@ def match_board(request, pk):
         count = getattr(match, f"{team}_count")
         formation = getattr(match, f"{team}_formation")
         color = getattr(match, f"{team}_color")
+        selectable_formations = formations_for_count(count, include_free=True)
+        formation_options[team] = [
+            {"value": name, "label": formation_label(name)}
+            for name in selectable_formations
+        ]
         formation_names = formations_for_count(count)
-        formation_options[team] = formation_names
         formation_slots = {
             name: get_slots(count, name, team) for name in formation_names
+        }
+        free_defaults = {
+            str(slot["index"]): {"x": slot["x"], "y": slot["y"]}
+            for slot in default_free_coordinates(count, team)
         }
         teams_payload[team] = {
             "name": TEAM_NAMES[team],
             "count": count,
             "formation": formation,
-            "formations": formation_names,
+            "formations": selectable_formations,
             "color": color,
             "textColor": contrast_text(color),
-            "slots": formation_slots.get(formation, get_slots(count, formation, team)),
+            "slots": formation_slots.get(formation, []),
             "formationSlots": formation_slots,
+            "freeBounds": FREE_POSITION_BOUNDS[team],
+            "freeDefaults": free_defaults,
         }
 
     board_payload = {
@@ -457,6 +494,8 @@ def match_board(request, pk):
             for player in participants
         },
         "initialLineup": cleaned,
+        "initialFreePositions": cleaned_free,
+        "freeFormation": FREE_FORMATION,
     }
 
     context = {
@@ -518,14 +557,32 @@ def match_lineup(request, pk):
     if errors:
         return JsonResponse({"ok": False, "errors": errors}, status=400)
 
+    cleaned_free, free_errors = validate_free_positions(
+        body.get("freePositions"), cleaned, counts, effective_formations
+    )
+    if free_errors:
+        return JsonResponse({"ok": False, "errors": free_errors}, status=400)
+
     match.lineup = cleaned
+    match.free_positions = cleaned_free
     match.red_formation = effective_formations["red"]
     match.green_formation = effective_formations["green"]
     match.save(
-        update_fields=["lineup", "red_formation", "green_formation", "updated_at"]
+        update_fields=[
+            "lineup",
+            "free_positions",
+            "red_formation",
+            "green_formation",
+            "updated_at",
+        ]
     )
     return JsonResponse(
-        {"ok": True, "lineup": cleaned, "formations": effective_formations}
+        {
+            "ok": True,
+            "lineup": cleaned,
+            "formations": effective_formations,
+            "freePositions": cleaned_free,
+        }
     )
 
 

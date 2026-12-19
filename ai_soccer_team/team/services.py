@@ -1,10 +1,14 @@
+import math
 import re
 
 from django.db import transaction
 
 from .formations import (
+    FREE_FORMATION,
+    FREE_POSITION_BOUNDS,
     TEAM_KEYS,
     TEAM_NAMES,
+    default_free_coordinates,
     get_slot_count,
     is_valid_formation,
 )
@@ -18,6 +22,10 @@ def normalize_player_name(value):
 
 
 def empty_lineup():
+    return {team: {} for team in TEAM_KEYS}
+
+
+def empty_free_positions():
     return {team: {} for team in TEAM_KEYS}
 
 
@@ -159,6 +167,154 @@ def validate_match_lineup(match, raw, formations=None):
     )
 
 
+def _parse_coordinate(value):
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        number = float(value)
+    elif isinstance(value, str):
+        try:
+            number = float(value.strip())
+        except ValueError:
+            return None
+    else:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def sanitize_free_positions(raw, lineup, counts, formations, fill_defaults=True):
+    cleaned = empty_free_positions()
+    raw = raw if isinstance(raw, dict) else {}
+
+    for team in TEAM_KEYS:
+        if formations.get(team) != FREE_FORMATION:
+            continue
+        try:
+            count = int(counts.get(team))
+        except (TypeError, ValueError):
+            continue
+        bounds = FREE_POSITION_BOUNDS[team]
+        team_raw = raw.get(team)
+        if not isinstance(team_raw, dict):
+            team_raw = {}
+        defaults = {}
+        if fill_defaults:
+            defaults = {
+                str(slot["index"]): {"x": slot["x"], "y": slot["y"]}
+                for slot in default_free_coordinates(count, team)
+            }
+
+        for slot_key in lineup.get(team, {}):
+            slot_index = _parse_slot_key(slot_key, count)
+            if slot_index is None:
+                continue
+            value = team_raw.get(str(slot_index), team_raw.get(slot_index))
+            x = _parse_coordinate(value.get("x")) if isinstance(value, dict) else None
+            y = _parse_coordinate(value.get("y")) if isinstance(value, dict) else None
+            key = str(slot_index)
+            if x is None or y is None:
+                if key in defaults:
+                    cleaned[team][key] = dict(defaults[key])
+                continue
+            x = min(max(x, bounds["x_min"]), bounds["x_max"])
+            y = min(max(y, bounds["y_min"]), bounds["y_max"])
+            cleaned[team][key] = {"x": round(x, 2), "y": round(y, 2)}
+
+    return cleaned
+
+
+def validate_free_positions(raw_positions, lineup, counts, formations):
+    cleaned = empty_free_positions()
+    errors = []
+    free_teams = [team for team in TEAM_KEYS if formations.get(team) == FREE_FORMATION]
+    if not free_teams:
+        return cleaned, errors
+
+    if raw_positions is None:
+        raw_positions = {}
+    if not isinstance(raw_positions, dict):
+        return cleaned, ["自由站位数据格式不正确。"]
+    if any(team not in TEAM_KEYS for team in raw_positions):
+        errors.append("自由站位数据包含未知队伍。")
+
+    for team in TEAM_KEYS:
+        if formations.get(team) != FREE_FORMATION:
+            continue
+        occupied = sorted(int(key) for key in lineup.get(team, {}))
+        if not occupied:
+            continue
+        team_name = TEAM_NAMES[team]
+        bounds = FREE_POSITION_BOUNDS[team]
+        team_raw = raw_positions.get(team, {})
+        if not isinstance(team_raw, dict):
+            errors.append(f"{team_name}的自由站位数据格式不正确。")
+            continue
+
+        missing = False
+        invalid = False
+        out_of_range = False
+        for slot_index in occupied:
+            value = team_raw.get(str(slot_index), team_raw.get(slot_index))
+            if value is None:
+                missing = True
+                continue
+            if not isinstance(value, dict):
+                invalid = True
+                continue
+            x = _parse_coordinate(value.get("x"))
+            y = _parse_coordinate(value.get("y"))
+            if x is None or y is None:
+                invalid = True
+                continue
+            if not (
+                bounds["x_min"] <= x <= bounds["x_max"]
+                and bounds["y_min"] <= y <= bounds["y_max"]
+            ):
+                out_of_range = True
+                continue
+            cleaned[team][str(slot_index)] = {"x": round(x, 2), "y": round(y, 2)}
+
+        if missing:
+            errors.append(f"{team_name}有球员缺少自由站位坐标。")
+        if invalid:
+            errors.append(f"{team_name}的自由站位坐标格式不正确。")
+        if out_of_range:
+            errors.append(f"{team_name}的自由站位坐标超出允许范围。")
+
+    return cleaned, errors
+
+
+def preserve_free_positions(
+    old_positions,
+    old_counts,
+    old_formations,
+    new_counts,
+    new_formations,
+    preserved_lineup,
+):
+    base = sanitize_free_positions(
+        old_positions,
+        preserved_lineup,
+        old_counts,
+        old_formations,
+        fill_defaults=False,
+    )
+    preserved = empty_free_positions()
+    for team in TEAM_KEYS:
+        try:
+            same_count = int(old_counts.get(team)) == int(new_counts.get(team))
+        except (TypeError, ValueError):
+            same_count = False
+        same_formation = old_formations.get(team) == new_formations.get(team)
+        if (
+            same_count
+            and same_formation
+            and new_formations.get(team) == FREE_FORMATION
+        ):
+            preserved[team] = base[team]
+    return preserved
+
+
 def preserve_lineup(
     old_lineup,
     old_counts,
@@ -209,8 +365,16 @@ def scrub_player(player):
             continue
         participant_ids = set(match.participants.values_list("id", flat=True))
         cleaned = sanitize_match_lineup(match, participant_ids=participant_ids)
-        if cleaned != match.lineup:
+        cleaned_free = sanitize_free_positions(
+            match.free_positions,
+            cleaned,
+            match_counts(match),
+            match_formations(match),
+            fill_defaults=False,
+        )
+        if cleaned != match.lineup or cleaned_free != match.free_positions:
             match.lineup = cleaned
-            match.save(update_fields=["lineup", "updated_at"])
+            match.free_positions = cleaned_free
+            match.save(update_fields=["lineup", "free_positions", "updated_at"])
 
     player.delete()

@@ -4,8 +4,9 @@ from .colors import DEFAULT_GREEN, DEFAULT_RED, normalize_hex
 from .formations import (
     DEFAULT_COUNTS,
     DEFAULT_FORMATIONS,
-    FORMATIONS,
     PLAYER_COUNTS,
+    formation_label,
+    formations_for_count,
     is_valid_formation,
 )
 from .models import Player
@@ -13,8 +14,14 @@ from .services import normalize_player_name
 
 COUNT_CHOICES = [(count, f"{count} 人制") for count in PLAYER_COUNTS]
 FORMATION_CHOICES = [
-    (f"{count} 人制", [(name, name) for name in formations])
-    for count, formations in FORMATIONS.items()
+    (
+        f"{count} 人制",
+        [
+            (name, formation_label(name))
+            for name in formations_for_count(count, include_free=True)
+        ],
+    )
+    for count in PLAYER_COUNTS
 ]
 
 

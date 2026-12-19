@@ -2,10 +2,16 @@ from django.test import SimpleTestCase
 
 from team.formations import (
     FORMATIONS,
+    FREE_FORMATION,
+    FREE_POSITION_BOUNDS,
+    FREE_SLOT_LABEL,
     PLAYER_COUNTS,
+    default_free_coordinates,
+    formation_label,
     formations_for_count,
     get_slot_count,
     get_slots,
+    is_free_formation,
     is_valid_formation,
 )
 
@@ -83,3 +89,59 @@ class FormationConfigTests(SimpleTestCase):
         self.assertEqual(get_slots(11, "4-4-2", "blue"), [])
         self.assertEqual(formations_for_count(8), [])
         self.assertEqual(formations_for_count(11), list(FORMATIONS[11]))
+
+    def test_12_player_new_formations(self):
+        expected = {
+            "5-4-2": {"门将": 1, "后卫": 5, "中场": 4, "前锋": 2},
+            "5-5-1": {"门将": 1, "后卫": 5, "中场": 5, "前锋": 1},
+            "5-2-3-1": {"门将": 1, "后卫": 5, "后腰": 2, "前腰": 3, "前锋": 1},
+        }
+        for name, label_counts in expected.items():
+            with self.subTest(formation=name):
+                self.assertIn(name, FORMATIONS[12])
+                self.assertEqual(get_slot_count(12, name), 12)
+                slots = get_slots(12, name, "red")
+                self.assertEqual(len(slots), 12)
+                self.assertEqual([slot["index"] for slot in slots], list(range(12)))
+                counts = {}
+                for slot in slots:
+                    counts[slot["label"]] = counts.get(slot["label"], 0) + 1
+                self.assertEqual(counts, label_counts)
+
+    def test_free_formation_helpers(self):
+        for count in PLAYER_COUNTS:
+            with self.subTest(count=count):
+                self.assertTrue(is_valid_formation(count, FREE_FORMATION))
+                self.assertEqual(get_slot_count(count, FREE_FORMATION), count)
+                self.assertEqual(get_slots(count, FREE_FORMATION, "red"), [])
+                self.assertIn(
+                    FREE_FORMATION,
+                    formations_for_count(count, include_free=True),
+                )
+                self.assertNotIn(FREE_FORMATION, formations_for_count(count))
+
+        self.assertFalse(is_valid_formation(8, FREE_FORMATION))
+        self.assertFalse(is_valid_formation(True, FREE_FORMATION))
+        self.assertEqual(formation_label(FREE_FORMATION), "自由模式")
+        self.assertEqual(formation_label("5-4-2"), "5-4-2")
+        self.assertTrue(is_free_formation(FREE_FORMATION))
+        self.assertFalse(is_free_formation("5-4-2"))
+
+    def test_default_free_coordinates_stay_within_bounds(self):
+        for count in PLAYER_COUNTS:
+            for team in ("red", "green"):
+                with self.subTest(count=count, team=team):
+                    bounds = FREE_POSITION_BOUNDS[team]
+                    slots = default_free_coordinates(count, team)
+                    self.assertEqual(len(slots), count)
+                    self.assertEqual(
+                        [slot["index"] for slot in slots], list(range(count))
+                    )
+                    for slot in slots:
+                        self.assertEqual(slot["label"], FREE_SLOT_LABEL)
+                        self.assertGreaterEqual(slot["x"], bounds["x_min"])
+                        self.assertLessEqual(slot["x"], bounds["x_max"])
+                        self.assertGreaterEqual(slot["y"], bounds["y_min"])
+                        self.assertLessEqual(slot["y"], bounds["y_max"])
+        self.assertEqual(default_free_coordinates(9, "blue"), [])
+        self.assertEqual(default_free_coordinates(True, "red"), [])

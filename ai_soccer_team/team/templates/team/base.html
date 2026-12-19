@@ -1,4 +1,4 @@
-{% load static %}
+{% load static team_tags %}
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}绿茵排阵{% endblock %} · 球队管理</title>
   <link rel="icon" type="image/svg+xml" href="{% static 'team/img/favicon.svg' %}">
-  <link rel="stylesheet" href="{% static 'team/css/app.css' %}">
+  <link rel="stylesheet" href="{% versioned_static 'team/css/app.css' %}">
   {% block extra_head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">
@@ -50,7 +50,7 @@
     {% block content %}{% endblock %}
   </main>
 
-  <script src="{% static 'team/js/app.js' %}" defer></script>
+  <script src="{% versioned_static 'team/js/app.js' %}" defer></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

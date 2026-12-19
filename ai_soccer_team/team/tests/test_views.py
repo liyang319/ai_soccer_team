@@ -143,12 +143,50 @@ class PageTests(TestCase):
         self.assertEqual(set(formation_slots), set(formations_for_count(9)))
         for slots in formation_slots.values():
             self.assertEqual(len(slots), 9)
+        expected_options = [
+            {"value": name, "label": "自由模式" if name == "free" else name}
+            for name in formations_for_count(9, include_free=True)
+        ]
         self.assertEqual(
-            response.context["formation_options"]["red"], formations_for_count(9)
+            response.context["formation_options"]["red"], expected_options
         )
+        self.assertEqual(payload["initialFreePositions"], {"red": {}, "green": {}})
+        self.assertEqual(payload["freeFormation"], "free")
+        self.assertEqual(
+            payload["teams"]["red"]["freeBounds"],
+            {"x_min": 4.0, "x_max": 46.0, "y_min": 10.0, "y_max": 90.0},
+        )
+        self.assertEqual(set(payload["teams"]["red"]["freeDefaults"]), {str(i) for i in range(9)})
         self.assertContains(response, 'data-formation-select="red"')
         self.assertContains(response, 'data-formation-select="green"')
         self.assertContains(response, 'id="reset-lineup"')
+        self.assertContains(response, "自由模式")
+        self.assertContains(response, 'id="free-zones"')
+        self.assertContains(response, "team/js/board.js?v=")
+        self.assertContains(response, "team/css/app.css?v=")
+
+    def test_board_payload_with_free_mode(self):
+        p = self.players
+        match = create_match(self.players, red_formation="free")
+        match.lineup = {"red": {"0": p[0].pk, "2": p[1].pk}, "green": {"0": p[2].pk}}
+        match.free_positions = {
+            "red": {"0": {"x": 15.5, "y": 30.0}, "2": {"x": 35.0, "y": 60.0}},
+            "green": {},
+        }
+        match.save()
+        response = self.client.get(reverse("team:match_board", args=[match.pk]))
+        self.assertEqual(response.status_code, 200)
+        payload = response.context["board_payload"]
+        self.assertEqual(payload["teams"]["red"]["formation"], "free")
+        self.assertEqual(payload["teams"]["red"]["slots"], [])
+        self.assertEqual(
+            payload["initialFreePositions"]["red"],
+            {"0": {"x": 15.5, "y": 30.0}, "2": {"x": 35.0, "y": 60.0}},
+        )
+        self.assertEqual(payload["initialFreePositions"]["green"], {})
+        self.assertContains(response, "自由模式")
+        selected_values = response.context["formation_options"]["red"]
+        self.assertIn({"value": "free", "label": "自由模式"}, selected_values)
 
     def test_board_sanitizes_stale_lineup_on_load(self):
         p = self.players
@@ -650,6 +688,91 @@ class MatchSetupViewTests(TestCase):
         self.assertNotContains(response, f'value="{self.players[18].pk}" checked')
         self.assertContains(response, 'value="2026-12-18"')
 
+    def test_create_match_with_12_player_new_formations(self):
+        extra_players = make_players(4, start=21)
+        participants = self.players + extra_players
+        response = self.client.post(
+            reverse("team:match_create"),
+            setup_payload(
+                participants,
+                red_count="12",
+                red_formation="5-4-2",
+                green_count="12",
+                green_formation="5-5-1",
+            ),
+        )
+        match = Match.objects.get()
+        self.assertRedirects(response, reverse("team:match_board", args=[match.pk]))
+        self.assertEqual(match.red_count, 12)
+        self.assertEqual(match.green_count, 12)
+        self.assertEqual(match.red_formation, "5-4-2")
+        self.assertEqual(match.green_formation, "5-5-1")
+        self.assertEqual(match.free_positions, {"red": {}, "green": {}})
+
+    def test_create_match_with_free_formation(self):
+        response = self.client.post(
+            reverse("team:match_create"),
+            setup_payload(self.players[:18], red_formation="free"),
+        )
+        match = Match.objects.get()
+        self.assertRedirects(response, reverse("team:match_board", args=[match.pk]))
+        self.assertEqual(match.red_formation, "free")
+        self.assertEqual(match.free_positions, {"red": {}, "green": {}})
+
+    def test_edit_free_mode_keeps_positions_and_filters_removed_participants(self):
+        p = self.players[:19]
+        match = create_match(
+            p,
+            red_formation="free",
+            lineup={
+                "red": {"0": p[0].pk, "1": p[1].pk},
+                "green": {"0": p[2].pk},
+            },
+        )
+        match.free_positions = {
+            "red": {
+                "0": {"x": 12.5, "y": 40.0},
+                "1": {"x": 30.0, "y": 60.0},
+            },
+            "green": {},
+        }
+        match.save()
+
+        remaining = [player for player in p if player.pk != p[1].pk]
+        response = self.client.post(
+            reverse("team:match_setup", args=[match.pk]),
+            setup_payload(remaining, red_formation="free", title="更新后的比赛"),
+        )
+        self.assertRedirects(response, reverse("team:match_board", args=[match.pk]))
+        match.refresh_from_db()
+        self.assertEqual(match.title, "更新后的比赛")
+        self.assertEqual(match.lineup["red"], {"0": p[0].pk})
+        self.assertEqual(
+            match.free_positions["red"], {"0": {"x": 12.5, "y": 40.0}}
+        )
+        self.assertEqual(match.lineup["green"], {"0": p[2].pk})
+        self.assertEqual(match.free_positions["green"], {})
+
+    def test_edit_switching_fixed_to_free_clears_team_and_positions(self):
+        p = self.players[:18]
+        match = create_match(
+            p,
+            lineup={
+                "red": {"0": p[0].pk, "1": p[1].pk},
+                "green": {"0": p[2].pk},
+            },
+        )
+        response = self.client.post(
+            reverse("team:match_setup", args=[match.pk]),
+            setup_payload(p, red_formation="free"),
+        )
+        self.assertRedirects(response, reverse("team:match_board", args=[match.pk]))
+        match.refresh_from_db()
+        self.assertEqual(match.red_formation, "free")
+        self.assertEqual(match.lineup["red"], {})
+        self.assertEqual(match.lineup["green"], {"0": p[2].pk})
+        self.assertEqual(match.free_positions, {"red": {}, "green": {}})
+
 
 class BoardApiTests(TestCase):
     def setUp(self):
@@ -657,15 +780,100 @@ class BoardApiTests(TestCase):
         self.match = create_match(self.players)
         self.url = reverse("team:match_lineup", args=[self.match.pk])
 
-    def post_lineup(self, payload=None, raw=None, formations=None):
+    def post_lineup(self, payload=None, raw=None, formations=None, free_positions=None):
         if raw is not None:
             body = raw
         else:
             request_body = {"lineup": payload}
             if formations is not None:
                 request_body["formations"] = formations
+            if free_positions is not None:
+                request_body["freePositions"] = free_positions
             body = json.dumps(request_body)
         return self.client.post(self.url, data=body, content_type="application/json")
+
+    def test_save_free_mode_with_positions(self):
+        p = self.players
+        lineup = {"red": {"0": p[0].pk, "1": p[1].pk}, "green": {"0": p[2].pk}}
+        free_positions = {
+            "red": {
+                "0": {"x": 12.5, "y": 40.0},
+                "1": {"x": 30.25, "y": 65.5},
+            },
+            "green": {},
+        }
+        response = self.post_lineup(
+            lineup,
+            formations={"red": "free"},
+            free_positions=free_positions,
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["formations"], {"red": "free", "green": "2-3-3"})
+        self.assertEqual(data["freePositions"], free_positions)
+        self.match.refresh_from_db()
+        self.assertEqual(self.match.red_formation, "free")
+        self.assertEqual(self.match.lineup, lineup)
+        self.assertEqual(self.match.free_positions, free_positions)
+
+    def test_save_free_mode_requires_valid_positions(self):
+        p = self.players
+        lineup = {"red": {"0": p[0].pk}, "green": {}}
+        initial = {"red": {"0": p[0].pk}, "green": {}}
+        self.match.lineup = initial
+        self.match.save()
+
+        cases = [
+            (None, "缺少自由站位坐标"),
+            ({"red": {}}, "缺少自由站位坐标"),
+            ({"red": {"0": {"x": 50.0, "y": 40.0}}}, "超出允许范围"),
+            ({"red": {"0": {"x": "bad", "y": 40.0}}}, "格式不正确"),
+            ({"red": {"0": "bad"}}, "格式不正确"),
+            ({"red": []}, "格式不正确"),
+            ({"blue": {"0": {"x": 20.0, "y": 20.0}}}, "未知队伍"),
+            ("bad", "自由站位数据格式不正确"),
+        ]
+        for free_positions, expected in cases:
+            with self.subTest(free_positions=free_positions):
+                if free_positions is None:
+                    response = self.post_lineup(
+                        lineup, formations={"red": "free"}
+                    )
+                else:
+                    response = self.post_lineup(
+                        lineup,
+                        formations={"red": "free"},
+                        free_positions=free_positions,
+                    )
+                self.assertEqual(response.status_code, 400)
+                data = response.json()
+                self.assertFalse(data["ok"])
+                self.assertIn(expected, "；".join(data["errors"]))
+                self.match.refresh_from_db()
+                self.assertEqual(self.match.red_formation, "3-3-2")
+                self.assertEqual(self.match.lineup, initial)
+                self.assertEqual(self.match.free_positions, {})
+
+    def test_switching_back_to_fixed_clears_free_positions(self):
+        p = self.players
+        lineup = {"red": {"0": p[0].pk}, "green": {}}
+        free_positions = {"red": {"0": {"x": 12.5, "y": 40.0}}, "green": {}}
+        response = self.post_lineup(
+            lineup, formations={"red": "free"}, free_positions=free_positions
+        )
+        self.assertEqual(response.status_code, 200)
+
+        response = self.post_lineup(
+            lineup, formations={"red": "3-3-2"}, free_positions=free_positions
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json()["freePositions"], {"red": {}, "green": {}}
+        )
+        self.match.refresh_from_db()
+        self.assertEqual(self.match.red_formation, "3-3-2")
+        self.assertEqual(self.match.free_positions, {"red": {}, "green": {}})
 
     def test_valid_save_round_trip(self):
         p = self.players

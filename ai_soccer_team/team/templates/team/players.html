@@ -1,5 +1,5 @@
 {% extends "team/base.html" %}
-{% load static %}
+{% load static team_tags %}
 
 {% block title %}球员库{% endblock %}
 
@@ -144,5 +144,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'team/js/roster.js' %}" defer></script>
+<script src="{% versioned_static 'team/js/roster.js' %}" defer></script>
 {% endblock %}

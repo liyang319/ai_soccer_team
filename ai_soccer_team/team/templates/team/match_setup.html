@@ -1,5 +1,5 @@
 {% extends "team/base.html" %}
-{% load static %}
+{% load static team_tags %}
 
 {% block title %}{% if editing %}比赛设置{% else %}新建比赛{% endif %}{% endblock %}
 
@@ -202,6 +202,6 @@
 {% block scripts %}
 {% if players %}
 {{ formations_data|json_script:"formations-data" }}
-<script src="{% static 'team/js/setup.js' %}" defer></script>
+<script src="{% versioned_static 'team/js/setup.js' %}" defer></script>
 {% endif %}
 {% endblock %}

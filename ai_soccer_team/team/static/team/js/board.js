@@ -6,6 +6,7 @@
     const poolZone = document.getElementById("pool-zone");
     const poolList = document.getElementById("pool-list");
     const poolCountEl = document.getElementById("pool-count");
+    const pitchEl = document.getElementById("pitch");
     const pitchSlots = document.getElementById("pitch-slots");
     const saveStatusEl = document.getElementById("save-status");
     const retryBtn = document.getElementById("retry-save");
@@ -35,7 +36,24 @@
       : null;
     const csrfToken = csrfInput ? csrfInput.value : "";
 
+    const FREE_FORMATION = data.freeFormation || "free";
+    const freeZoneEls = {};
+    ["red", "green"].forEach(function (team) {
+      const zone = document.querySelector('.free-zone[data-free-team="' + team + '"]');
+      if (zone) {
+        freeZoneEls[team] = zone;
+      }
+    });
+
+    function formationLabel(name) {
+      return name === FREE_FORMATION ? "自由模式" : name;
+    }
+
     function emptyLineup() {
+      return { red: {}, green: {} };
+    }
+
+    function emptyPositions() {
       return { red: {}, green: {} };
     }
 
@@ -51,11 +69,10 @@
         if (!rawTeam || typeof rawTeam !== "object") {
           return;
         }
-        const validSlots = new Set(
-          teams[team].slots.map(function (slot) {
-            return String(slot.index);
-          })
-        );
+        const validSlots = new Set();
+        for (let index = 0; index < teams[team].count; index += 1) {
+          validSlots.add(String(index));
+        }
         Object.keys(rawTeam).forEach(function (rawSlot) {
           if (!validSlots.has(String(rawSlot))) {
             return;
@@ -98,6 +115,100 @@
       formationSelects[select.dataset.formationSelect] = select;
     });
 
+    function freeBounds(team) {
+      return (
+        teams[team].freeBounds ||
+        (team === "red"
+          ? { x_min: 4, x_max: 46, y_min: 10, y_max: 90 }
+          : { x_min: 54, x_max: 96, y_min: 10, y_max: 90 })
+      );
+    }
+
+    function clampFreeCoord(team, x, y) {
+      const bounds = freeBounds(team);
+      const rawX = Number(x);
+      const rawY = Number(y);
+      const boundedX = Math.min(
+        Math.max(Number.isFinite(rawX) ? rawX : 0, bounds.x_min),
+        bounds.x_max
+      );
+      const boundedY = Math.min(
+        Math.max(Number.isFinite(rawY) ? rawY : 0, bounds.y_min),
+        bounds.y_max
+      );
+      return {
+        x: Math.round(boundedX * 100) / 100,
+        y: Math.round(boundedY * 100) / 100,
+      };
+    }
+
+    function defaultFreeCoord(team, slotKey) {
+      const defaults = teams[team].freeDefaults || {};
+      const key = String(Number(slotKey));
+      if (defaults[key]) {
+        return clampFreeCoord(team, defaults[key].x, defaults[key].y);
+      }
+      const bounds = freeBounds(team);
+      const index = Math.max(0, Number(slotKey) || 0);
+      const column = index % 4;
+      const row = Math.floor(index / 4);
+      return clampFreeCoord(
+        team,
+        bounds.x_min + ((bounds.x_max - bounds.x_min) * (column + 1)) / 5,
+        bounds.y_min + ((bounds.y_max - bounds.y_min) * (row + 1)) / 5
+      );
+    }
+
+    function isFreeMode(team) {
+      return formations[team] === FREE_FORMATION;
+    }
+
+    function normalizeFreePositions(raw, normalizedLineup) {
+      const result = emptyPositions();
+      const rawObj = raw && typeof raw === "object" ? raw : {};
+      ["red", "green"].forEach(function (team) {
+        if (formations[team] !== FREE_FORMATION) {
+          return;
+        }
+        const teamRaw =
+          rawObj[team] && typeof rawObj[team] === "object" ? rawObj[team] : {};
+        Object.keys((normalizedLineup && normalizedLineup[team]) || {}).forEach(
+          function (slotKey) {
+            const value = teamRaw[slotKey];
+            if (value && typeof value === "object") {
+              const x = Number(value.x);
+              const y = Number(value.y);
+              if (Number.isFinite(x) && Number.isFinite(y)) {
+                result[team][slotKey] = clampFreeCoord(team, x, y);
+                return;
+              }
+            }
+            result[team][slotKey] = defaultFreeCoord(team, slotKey);
+          }
+        );
+      });
+      return result;
+    }
+
+    function freePositionsKey(value) {
+      return JSON.stringify(
+        ["red", "green"].map(function (team) {
+          const teamData = value && value[team] ? value[team] : {};
+          return Object.keys(teamData)
+            .sort(function (a, b) {
+              return Number(a) - Number(b);
+            })
+            .map(function (slot) {
+              return [
+                String(Number(slot)),
+                Number(teamData[slot].x),
+                Number(teamData[slot].y),
+              ];
+            });
+        })
+      );
+    }
+
     let formations = {
       red: teams.red.formation || (teams.red.formations && teams.red.formations[0]),
       green:
@@ -108,6 +219,12 @@
       if (!teams[team] || !name) {
         return false;
       }
+      if (name === FREE_FORMATION) {
+        return (
+          !teams[team].formations ||
+          teams[team].formations.indexOf(FREE_FORMATION) !== -1
+        );
+      }
       if (teams[team].formationSlots) {
         return Boolean(teams[team].formationSlots[name]);
       }
@@ -115,11 +232,28 @@
     }
 
     function slotsForFormation(team, name) {
+      if (name === FREE_FORMATION) {
+        return [];
+      }
       const teamInfo = teams[team];
       if (teamInfo.formationSlots && teamInfo.formationSlots[name]) {
         return teamInfo.formationSlots[name];
       }
-      return teamInfo.slots;
+      return teamInfo.slots || [];
+    }
+
+    function updateFreeZones() {
+      ["red", "green"].forEach(function (team) {
+        const zone = freeZoneEls[team];
+        if (!zone) {
+          return;
+        }
+        const active = isFreeMode(team);
+        zone.classList.toggle("is-active", active);
+        if (!active) {
+          zone.classList.remove("is-drag-over");
+        }
+      });
     }
 
     function syncFormationState() {
@@ -135,12 +269,14 @@
           select.value = formations[team];
         }
       });
+      updateFreeZones();
     }
 
     function makeSnapshot() {
       return {
         lineup: cloneLineup(lineup),
         formations: { red: formations.red, green: formations.green },
+        freePositions: cloneLineup(freePositions),
       };
     }
 
@@ -151,6 +287,7 @@
       };
       syncFormationState();
       lineup = normalizeLineup(snapshot.lineup);
+      freePositions = normalizeFreePositions(snapshot.freePositions || {}, lineup);
     }
 
     function snapshotKey(snapshot) {
@@ -159,12 +296,15 @@
         "|" +
         snapshot.formations.red +
         "|" +
-        snapshot.formations.green
+        snapshot.formations.green +
+        "|" +
+        freePositionsKey(snapshot.freePositions)
       );
     }
 
     syncFormationState();
     let lineup = normalizeLineup(data.initialLineup);
+    let freePositions = normalizeFreePositions(data.initialFreePositions, lineup);
     let lastSaved = makeSnapshot();
     let selected = null;
     let dragState = null;
@@ -317,26 +457,49 @@
       }
     }
 
+    function buildSlotElement(team, slot, player, extraClass) {
+      const slotEl = document.createElement("div");
+      slotEl.className = "slot slot-" + team + (extraClass ? " " + extraClass : "");
+      slotEl.dataset.team = team;
+      slotEl.dataset.slot = String(slot.index);
+      slotEl.style.left = slot.x + "%";
+      slotEl.style.top = slot.y + "%";
+      if (player) {
+        slotEl.appendChild(buildPitchToken(player, team, slot));
+      } else {
+        slotEl.appendChild(buildEmptySlot(slot));
+      }
+      return slotEl;
+    }
+
     function renderSlots() {
       pitchSlots.replaceChildren();
       ["red", "green"].forEach(function (team) {
-        const teamInfo = teams[team];
-        teamInfo.slots.forEach(function (slot) {
-          const slotEl = document.createElement("div");
-          slotEl.className = "slot slot-" + team;
-          slotEl.dataset.team = team;
-          slotEl.dataset.slot = String(slot.index);
-          slotEl.style.left = slot.x + "%";
-          slotEl.style.top = slot.y + "%";
-
+        if (isFreeMode(team)) {
+          Object.keys(lineup[team]).forEach(function (slotKey) {
+            const player = players[String(lineup[team][slotKey])];
+            if (!player) {
+              return;
+            }
+            let coords = freePositions[team][slotKey];
+            if (!coords) {
+              coords = defaultFreeCoord(team, slotKey);
+              freePositions[team][slotKey] = coords;
+            }
+            const slot = {
+              index: Number(slotKey),
+              x: coords.x,
+              y: coords.y,
+              label: "自由站位",
+            };
+            pitchSlots.appendChild(buildSlotElement(team, slot, player, "slot-free"));
+          });
+          return;
+        }
+        teams[team].slots.forEach(function (slot) {
           const playerId = lineup[team][String(slot.index)];
           const player = playerId !== undefined ? players[String(playerId)] : null;
-          if (player) {
-            slotEl.appendChild(buildPitchToken(player, team, slot));
-          } else {
-            slotEl.appendChild(buildEmptySlot(slot));
-          }
-          pitchSlots.appendChild(slotEl);
+          pitchSlots.appendChild(buildSlotElement(team, slot, player, ""));
         });
       });
     }
@@ -541,6 +704,20 @@
 
     // ---------- 阵容操作 ----------
 
+    function teamFull(team) {
+      return Object.keys(lineup[team]).length >= teams[team].count;
+    }
+
+    function nextFreeSlotKey(team) {
+      for (let index = 0; index < teams[team].count; index += 1) {
+        const key = String(index);
+        if (!Object.prototype.hasOwnProperty.call(lineup[team], key)) {
+          return key;
+        }
+      }
+      return null;
+    }
+
     function performDrop(source, target) {
       if (!source || !target) {
         return false;
@@ -552,9 +729,13 @@
           return false;
         }
         const targetKey = String(target.slot);
-        if (!teams[target.team].slots.some(function (slot) {
-          return String(slot.index) === targetKey;
-        })) {
+        const targetIsFree = isFreeMode(target.team);
+        const targetValid = targetIsFree
+          ? Object.prototype.hasOwnProperty.call(lineup[target.team], targetKey)
+          : teams[target.team].slots.some(function (slot) {
+              return String(slot.index) === targetKey;
+            });
+        if (!targetValid) {
           return false;
         }
 
@@ -564,6 +745,12 @@
             return false;
           }
           lineup[target.team][targetKey] = playerId;
+          if (targetIsFree && !freePositions[target.team][targetKey]) {
+            freePositions[target.team][targetKey] = defaultFreeCoord(
+              target.team,
+              targetKey
+            );
+          }
           changed = true;
         } else if (source.type === "slot") {
           if (
@@ -582,8 +769,15 @@
             lineup[source.team][sourceKey] = displacedId;
           } else {
             delete lineup[source.team][sourceKey];
+            delete freePositions[source.team][sourceKey];
           }
           lineup[target.team][targetKey] = movingId;
+          if (targetIsFree && !freePositions[target.team][targetKey]) {
+            freePositions[target.team][targetKey] = defaultFreeCoord(
+              target.team,
+              targetKey
+            );
+          }
           changed = true;
         }
       } else if (target.type === "pool") {
@@ -593,6 +787,7 @@
             return false;
           }
           delete lineup[source.team][sourceKey];
+          delete freePositions[source.team][sourceKey];
           changed = true;
         }
       }
@@ -604,6 +799,93 @@
         queueSave();
       }
       return changed;
+    }
+
+    function teamDisplayName(team) {
+      return team === "red" ? "红队" : "绿队";
+    }
+
+    function performFreeDrop(source, targetTeam, x, y) {
+      if (!source || !isFreeMode(targetTeam)) {
+        return false;
+      }
+      const clamped = clampFreeCoord(targetTeam, x, y);
+      let changed = false;
+      let message = "";
+
+      if (source.type === "pool") {
+        const playerId = Number(source.playerId);
+        if (!players[String(playerId)]) {
+          return false;
+        }
+        if (teamFull(targetTeam)) {
+          message = teamDisplayName(targetTeam) + "已经排满，不能再放入球员。";
+        } else {
+          const slotKey = nextFreeSlotKey(targetTeam);
+          if (!slotKey) {
+            return false;
+          }
+          lineup[targetTeam][slotKey] = playerId;
+          freePositions[targetTeam][slotKey] = clamped;
+          changed = true;
+        }
+      } else if (source.type === "slot") {
+        const sourceKey = String(source.slot);
+        if (source.team === targetTeam) {
+          if (lineup[targetTeam][sourceKey] === undefined) {
+            return false;
+          }
+          freePositions[targetTeam][sourceKey] = clamped;
+          changed = true;
+        } else {
+          const movingId = lineup[source.team][sourceKey];
+          if (movingId === undefined) {
+            return false;
+          }
+          if (teamFull(targetTeam)) {
+            message = teamDisplayName(targetTeam) + "已经排满，不能再放入球员。";
+          } else {
+            const slotKey = nextFreeSlotKey(targetTeam);
+            if (!slotKey) {
+              return false;
+            }
+            delete lineup[source.team][sourceKey];
+            delete freePositions[source.team][sourceKey];
+            lineup[targetTeam][slotKey] = movingId;
+            freePositions[targetTeam][slotKey] = clamped;
+            changed = true;
+          }
+        }
+      }
+
+      if (message) {
+        window.showToast(message, "error");
+      }
+      if (changed) {
+        selected = null;
+        clearDropHighlights();
+        render();
+        queueSave();
+      }
+      return changed;
+    }
+
+    function handleFreeZoneClick(team, x, y) {
+      if (!isFreeMode(team) || !selected) {
+        return;
+      }
+      const source = selected;
+      selected = null;
+      if (!performFreeDrop(source, team, x, y)) {
+        updateSelectionVisuals();
+      }
+    }
+
+    function coordinatesFromPointer(event, team) {
+      const rect = pitchEl.getBoundingClientRect();
+      const x = ((event.clientX - rect.left) / rect.width) * 100;
+      const y = ((event.clientY - rect.top) / rect.height) * 100;
+      return clampFreeCoord(team, x, y);
     }
 
     function handlePoolTokenClick(playerId) {
@@ -852,6 +1134,55 @@
       performDrop(source, { type: "pool" });
     });
 
+    // ---------- 自由模式拖放 ----------
+
+    ["red", "green"].forEach(function (team) {
+      const zone = freeZoneEls[team];
+      if (!zone) {
+        return;
+      }
+      zone.addEventListener("click", function (event) {
+        if (draggedRecently || !isFreeMode(team)) {
+          return;
+        }
+        const coords = coordinatesFromPointer(event, team);
+        handleFreeZoneClick(team, coords.x, coords.y);
+      });
+
+      zone.addEventListener("dragover", function (event) {
+        if (!dragState || !isFreeMode(team)) {
+          return;
+        }
+        event.preventDefault();
+        if (event.dataTransfer) {
+          event.dataTransfer.dropEffect = "move";
+        }
+        highlightDropTarget(zone);
+      });
+
+      zone.addEventListener("dragleave", function (event) {
+        if (!zone.contains(event.relatedTarget)) {
+          zone.classList.remove("is-drag-over");
+          if (dragOverEl === zone) {
+            dragOverEl = null;
+          }
+        }
+      });
+
+      zone.addEventListener("drop", function (event) {
+        if (!dragState || !isFreeMode(team)) {
+          return;
+        }
+        event.preventDefault();
+        const source = dragState;
+        dragState = null;
+        suppressClickBriefly();
+        clearDropHighlights();
+        const coords = coordinatesFromPointer(event, team);
+        performFreeDrop(source, team, coords.x, coords.y);
+      });
+    });
+
     // ---------- 阵型切换与复位 ----------
 
     Object.keys(formationSelects).forEach(function (team) {
@@ -868,18 +1199,50 @@
         if (nextFormation === formations[team]) {
           return;
         }
+        const previousFormation = formations[team];
+        if (nextFormation === FREE_FORMATION) {
+          const coordsByIndex = {};
+          teams[team].slots.forEach(function (slot) {
+            coordsByIndex[String(slot.index)] = { x: slot.x, y: slot.y };
+          });
+          const positions = {};
+          Object.keys(lineup[team]).forEach(function (slotKey) {
+            const current =
+              coordsByIndex[String(Number(slotKey))] || defaultFreeCoord(team, slotKey);
+            positions[slotKey] = clampFreeCoord(team, current.x, current.y);
+          });
+          freePositions[team] = positions;
+        } else {
+          freePositions[team] = {};
+        }
         formations[team] = nextFormation;
         selected = null;
         failedSnapshot = null;
         render();
         queueSave();
-        window.showToast(
-          (team === "red" ? "红队" : "绿队") +
-            "阵型已切换为 " +
-            nextFormation +
-            "，已排球员已按新阵型站位。",
-          "success"
-        );
+        const teamName = team === "red" ? "红队" : "绿队";
+        if (nextFormation === FREE_FORMATION) {
+          window.showToast(
+            teamName + "已进入自由模式，可在本方半场任意拖动球员位置。",
+            "success"
+          );
+        } else if (previousFormation === FREE_FORMATION) {
+          window.showToast(
+            teamName +
+              "阵型已切换为 " +
+              formationLabel(nextFormation) +
+              "，已排球员已按槽位重新站位。",
+            "success"
+          );
+        } else {
+          window.showToast(
+            teamName +
+              "阵型已切换为 " +
+              formationLabel(nextFormation) +
+              "，已排球员已按新阵型站位。",
+            "success"
+          );
+        }
       });
     });
 
@@ -896,7 +1259,8 @@
         if (!confirmed) {
           return;
         }
-        lineup = { red: {}, green: {} };
+        lineup = emptyLineup();
+        freePositions = emptyPositions();
         selected = null;
         dragState = null;
         failedSnapshot = null;
@@ -975,7 +1339,7 @@
         makeEl(
           "span",
           "ai-team-sub",
-          teams[team].formation + " · " + teams[team].count + " 人制"
+          formationLabel(teams[team].formation) + " · " + teams[team].count + " 人制"
         )
       );
       wrap.appendChild(dot);
